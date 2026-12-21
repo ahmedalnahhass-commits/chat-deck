@@ -87,7 +87,9 @@ button:disabled{opacity:.5;cursor:default}
 .next{text-align:right;font-size:11px;line-height:1.35;color:var(--mu);font-variant-numeric:tabular-nums;white-space:nowrap}.next b{display:block;color:var(--tx);font-weight:600;font-size:12px}
 .pz{font-size:11px;color:var(--mu);border:1px solid var(--line);border-radius:4px;padding:0 5px}
 /* Finished projects are packed into columns by placeTiles(), which sets each tile's place and any extra height (--fill). */
-.idle{--cols:2;position:relative}.idle .card{position:absolute;margin:0;width:calc((100% - 10px*(var(--cols) - 1))/var(--cols))}.idle .card.is-open{width:100%}
+.idle{--cols:2;position:relative;overflow-anchor:none}.idle .card{position:absolute;margin:0;width:calc((100% - 10px*(var(--cols) - 1))/var(--cols))}.idle .card.is-open{width:100%;z-index:1}
+/* An open project keeps its closed header height, so a second press at the same point closes it. */
+.idle .is-open>.ph{min-height:var(--tall,0px)}
 .idle .ph{grid-template-columns:28px 1fr auto;gap:9px;padding:calc(9px + var(--fill,0px)/2) 10px}.idle .ring{width:28px;height:28px}.idle .ring::before{inset:3px}.idle .nm{font-size:11.5px;color:var(--mu)}
 .empty{padding:26px 10px;text-align:center;color:var(--mu)}.empty b{display:block;color:var(--tx)}
 details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--orca-font-mono,monospace)}
@@ -500,33 +502,65 @@ const GAP = 10
 const tilesOf = () => [...list.querySelectorAll('.idle>.card')]
 const setVar = (e, name, value) => { if (e.style.getPropertyValue(name) !== value) e.style.setProperty(name, value) }
 
-/** Splits the tiles into bands: columns of closed tiles, with every open project on its own full-width line between them. */
-function planTiles(tiles, cols) {
-  const bands = []
-  const rest = [...tiles]
-  let band
-  const start = () => { band = Array.from({ length: cols }, () => ({ h: 0, tiles: [] })) }
-  const low = () => band.reduce((a, b) => (b.h < a.h ? b : a))
-  const high = () => Math.max(...band.map((c) => c.h))
-  const add = (t) => { const c = low(); c.tiles.push(t); c.h += t.h + GAP }
-  start()
-  while (rest.length) {
-    const t = rest.shift()
-    if (!t.open) { add(t); continue }
-    // Later closed tiles move up into the space beside the last ones, as long as that evens the columns out.
-    for (let i; (i = rest.findIndex((x) => !x.open)) >= 0 && low().h + rest[i].h + GAP < 2 * high() - low().h;) add(rest.splice(i, 1)[0])
-    if (band.some((c) => !c.tiles.length)) {
-      // Too few tiles left for a full line: they go below the open project instead of leaving a hole above it.
-      rest.unshift(...band.flatMap((c) => c.tiles))
-    } else {
-      for (const c of band) c.tiles.at(-1).fill = Math.round(high() - c.h)
-      bands.push(band)
-    }
-    bands.push([{ tiles: [t] }])
-    start()
+/** Gives every tile its column, from closed heights only, so opening a project never sends a tile to another column. */
+function columnsOf(tiles, cols) {
+  const columns = Array.from({ length: cols }, () => ({ h: 0, tiles: [] }))
+  for (const t of tiles) {
+    const c = columns.reduce((a, b) => (b.h < a.h ? b : a))
+    c.tiles.push(t)
+    c.h += t.h + GAP
   }
-  bands.push(band)
-  return bands
+  return columns.map((c) => c.tiles)
+}
+/**
+ * Splits the columns into bands stacked from top to bottom, with every open project on its own full-width line.
+ * The project stays where it was pressed: tiles above it stay, tiles beside and below it move down, in the same order.
+ * Projects are placed in the order they were opened, so opening one never moves it past another that is already open.
+ */
+function planTiles(columns, level) {
+  // Places are chosen in whole pixels (h), so equal columns never swap over a fraction; only the filling is exact.
+  const sum = (tiles) => tiles.reduce((h, t) => h + t.h + GAP, 0)
+  const first = columns.flat().filter((t) => t.open).sort((a, b) => a.seq - b.seq)[0]
+  if (!first) {
+    const ends = columns.map((c) => c.reduce((h, t) => h + t.exact + GAP, 0))
+    const high = Math.max(...ends)
+    // The last tile of a shorter column grows, so nothing is left empty above an open project.
+    if (level) columns.forEach((c, i) => { if (c.length) c.at(-1).fill = Math.round(high - ends[i]) })
+    return high ? [columns] : []
+  }
+  const own = columns.find((c) => c.includes(first))
+  const y = sum(own.slice(0, own.indexOf(first)))
+  const cuts = columns.map((c) => {
+    if (c === own) return c.indexOf(first)
+    let n = 0
+    // A tile beside the pressed one stays above it when it ends about there, or when its column would be left empty.
+    for (let h = 0; n < c.length && h < y; n++) {
+      h += c[n].h + GAP
+      if (h - y > 24 && n) break
+    }
+    return n
+  })
+  return [
+    ...planTiles(columns.map((c, i) => c.slice(0, cuts[i])), true),
+    [[first]],
+    ...planTiles(columns.map((c, i) => c.slice(cuts[i] + (c === own ? 1 : 0))), level)
+  ]
+}
+let openings = 0
+const openedAt = new WeakMap()
+const closedSize = new WeakMap()
+/** Height of a tile when closed. An open one is measured once at the closed width, as its name may wrap there. */
+function closedHeight(e, open, width, fill) {
+  const ph = e.querySelector('.ph')
+  if (!open) return ph.getBoundingClientRect().height + 3 - fill
+  const id = `${width} ${ph.textContent}`
+  if (closedSize.get(e)?.id !== id) {
+    e.style.width = `${width}px`
+    e.style.removeProperty('--tall')
+    closedSize.set(e, { id, h: ph.getBoundingClientRect().height + 3 - fill })
+    e.style.width = ''
+  }
+  return closedSize.get(e).h
 }
 function placeTiles() {
   const els = tilesOf()
@@ -536,16 +570,20 @@ function placeTiles() {
   if (!width) return
   const cols = width <= 265 ? 1 : width < 520 ? 2 : Math.floor((width + GAP) / (170 + GAP))
   setVar(idle, '--cols', String(cols))
-  // Columns are chosen by the closed height, so a project that is still folding does not make tiles jump about.
   const tiles = els.map((e) => {
     const was = parseFloat(e.style.getPropertyValue('--fill')) || 0
-    return { e, was, open: e.classList.contains('is-open'), h: e.querySelector('.ph').getBoundingClientRect().height + 3 - was, now: e.getBoundingClientRect().height - was, fill: 0 }
+    const open = e.classList.contains('is-open')
+    if (!open) openedAt.delete(e)
+    else if (!openedAt.has(e)) openedAt.set(e, ++openings)
+    const exact = closedHeight(e, open, (width - GAP * (cols - 1)) / cols, was)
+    if (open) setVar(e, '--tall', `${exact - 3}px`)
+    return { e, open, seq: openedAt.get(e), exact, h: Math.round(exact), now: e.getBoundingClientRect().height - was, fill: 0 }
   })
   let top = 0
-  for (const band of planTiles(tiles, cols)) {
+  for (const band of planTiles(columnsOf(tiles, cols), false)) {
     const ends = band.map((c, i) => {
       let y = top
-      for (const t of c.tiles) {
+      for (const t of c) {
         setVar(t.e, '--fill', `${t.fill}px`)
         setVar(t.e, 'left', t.open || !i ? '0px' : `calc((100% + ${GAP}px)*${i}/${cols})`)
         setVar(t.e, 'top', `${Math.round(y * 10) / 10}px`)
@@ -569,14 +607,16 @@ function layTiles(before) {
   tileMoves.splice(0).forEach((m) => m.cancel())
   placeTiles()
   if (!before || !motionOn()) return
-  // Tiles that changed place slide there; the project being opened or closed only unfolds.
+  // Tiles that changed place slide there. The pressed project widens from its own column instead.
   const moves = [...tiles].flatMap((e) => {
     const old = before.get(e)
+    if (!old) return []
     const now = local(e)
-    if (!old || Math.abs(old.w - now.w) > 1 || (Math.abs(old.x - now.x) <= 1 && Math.abs(old.y - now.y) <= 1)) return []
-    return [[e, `translate(${old.x - now.x}px,${old.y - now.y}px)`]]
+    if (now.w - old.w > 1) return [[e, [{ clipPath: `inset(0 ${now.x + now.w - old.x - old.w}px 0 ${old.x - now.x}px round 14px)` }, { clipPath: 'inset(0 round 14px)' }]]]
+    if (old.w - now.w > 1 || (Math.abs(old.x - now.x) <= 1 && Math.abs(old.y - now.y) <= 1)) return []
+    return [[e, [{ transform: `translate(${old.x - now.x}px,${old.y - now.y}px)` }, { transform: 'none' }]]]
   })
-  tileMoves = moves.map(([e, t]) => e.animate([{ transform: t }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' }))
+  tileMoves = moves.map(([e, frames]) => e.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' }))
 }
 
 // ---------- render ----------

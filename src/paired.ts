@@ -1,0 +1,388 @@
+// Reaches local and paired Orca servers from the desktop app.
+// Reads use Orca's official CLI. Navigation & tab closing use Orca's desktop/paired runtime RPCs
+// until Orca ships official plugin navigation/close APIs (stablyai/orca PR #63525).
+// Parts adapted from orca-nagne-custom, MIT License, Copyright (c) 2026 nagne.
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import {
+  buildAutomations,
+  mergeChats,
+  parseHiddenProjects,
+  type BotStatusFile,
+  type RawAgent,
+  type RawAutomation
+} from './classify'
+import type { ActionResult, DeckAutomation, DeckChat, DeckSettings } from './protocol'
+
+const STRUCTURED_CAPS = [
+  'agent-session.structured.v1',
+  'agent-session.structured.claude.v1',
+  'agent-session.structured.registered-agents.v1',
+  'agent-session.structured.pi-dialogs.v1'
+] as const
+
+export function resourcesDir(
+  execPath: string = process.execPath,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  const fromEnv = env.ORCA_APP_RESOURCES_PATH?.trim()
+  if (fromEnv) return fromEnv.replaceAll('\\', '/').replace(/\/+$/, '')
+  const path = execPath.replaceAll('\\', '/')
+  const contents = path.indexOf('.app/Contents/')
+  if (platform === 'darwin' && contents > 0) {
+    return `${path.slice(0, contents)}.app/Contents/Resources`
+  }
+  const slash = path.lastIndexOf('/')
+  if (slash > 0) return `${path.slice(0, slash)}/resources`
+  return null
+}
+
+export function cliPath(
+  execPath: string = process.execPath,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const res = resourcesDir(execPath, platform, env)
+  if (platform === 'win32') return res ? `${res}/bin/orca.exe` : 'orca.exe'
+  if (platform === 'darwin' && res) return `${res}/bin/orca`
+  if (res && existsSync(`${res}/bin/orca`)) return `${res}/bin/orca`
+  return 'orca'
+}
+
+export function clientPath(
+  execPath: string = process.execPath,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  const res = resourcesDir(execPath, platform, env)
+  return res ? `${res}/app.asar.unpacked/out/cli/runtime/client.js` : null
+}
+
+export type Run = (args: string[], timeoutMs?: number) => Promise<any>
+
+export const runCli: Run = (args, timeoutMs = 20000) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      cliPath(),
+      [...args, '--json'],
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        try {
+          const reply = JSON.parse(stdout)
+          if (reply.ok === false) reject(new Error(reply.error?.message ?? 'Orca refused the call'))
+          else resolve(reply.result)
+        } catch {
+          const detail = stderr?.trim() || error?.message || 'Orca returned no JSON'
+          reject(new Error(detail))
+        }
+      }
+    )
+  })
+
+function envArgs(env: string): string[] {
+  return env === 'local' ? [] : ['--environment', env]
+}
+
+async function readBotStatusFile(filePath: string, diagnostics: string[]): Promise<BotStatusFile | null> {
+  const trimmed = filePath.trim()
+  if (!trimmed) return null
+  if (!existsSync(trimmed)) {
+    diagnostics.push(`bot status file not found: ${trimmed}`)
+    return null
+  }
+  try {
+    const raw = await readFile(trimmed, 'utf8')
+    const parsed = JSON.parse(raw) as BotStatusFile
+    diagnostics.push(
+      `bot status loaded: ${parsed.conversations?.length ?? 0} conversations, ${parsed.automations?.length ?? 0} automations`
+    )
+    return parsed
+  } catch (e) {
+    diagnostics.push(`bot status read FAILED: ${(e as Error).message}`)
+    return null
+  }
+}
+
+function isAutomationRun(agent: RawAgent): boolean {
+  if (agent.kind && agent.kind !== 'chat') return true
+  const ws = (agent.workspace ?? '').toLowerCase()
+  return ws.startsWith('auto-')
+}
+
+export async function scanDeck(
+  settings: DeckSettings,
+  run: Run = runCli
+): Promise<{
+  chats: DeckChat[]
+  automations: DeckAutomation[]
+  botSynced: boolean
+  botGeneratedAt: string | null
+  diagnostics: string[]
+}> {
+  const diagnostics: string[] = [
+    `platform=${process.platform}`,
+    `resources=${resourcesDir() ?? 'none'}`,
+    `cli=${cliPath()}`
+  ]
+
+  const hosts: Array<{ id: string; name: string }> = []
+  if (settings.includeLocal) {
+    hosts.push({ id: 'local', name: 'Local' })
+  }
+
+  try {
+    const listed = await run(['environment', 'list'])
+    const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
+    for (const e of paired) {
+      hosts.push({ id: e.id, name: e.name ?? e.id })
+    }
+    diagnostics.push(`hosts: ${hosts.map((h) => h.name).join(', ') || 'none'}`)
+  } catch (e) {
+    diagnostics.push(`environment list FAILED: ${(e as Error).message}`)
+  }
+
+  const liveChats: Array<{ env: string; envName: string; agent: RawAgent }> = []
+  const autoRunsByEnv = new Map<string, RawAgent[]>()
+  const rawAutos: Array<{ env: string; envName: string; auto: RawAutomation }> = []
+
+  await Promise.all(
+    hosts.map(async (host) => {
+      const [agentsRes, autosRes] = await Promise.allSettled([
+        run(['agent', 'list', ...envArgs(host.id)]),
+        run(['automations', 'list', ...envArgs(host.id)])
+      ])
+
+      if (agentsRes.status === 'fulfilled') {
+        const agents: RawAgent[] = agentsRes.value?.agents ?? []
+        const runs: RawAgent[] = []
+        let chatCount = 0
+        for (const a of agents) {
+          if (isAutomationRun(a)) {
+            runs.push(a)
+          } else if (a.kind === 'chat' && a.orcaSessionId) {
+            chatCount++
+            liveChats.push({ env: host.id, envName: host.name, agent: a })
+          }
+        }
+        autoRunsByEnv.set(host.id, runs)
+        diagnostics.push(`${host.name}: ${chatCount} chats, ${runs.length} automation runs`)
+      } else {
+        diagnostics.push(`${host.name} agent list FAILED: ${(agentsRes.reason as Error)?.message ?? agentsRes.reason}`)
+      }
+
+      if (autosRes.status === 'fulfilled') {
+        const list: RawAutomation[] = Array.isArray(autosRes.value?.automations)
+          ? autosRes.value.automations
+          : Array.isArray(autosRes.value)
+            ? autosRes.value
+            : []
+        for (const auto of list) {
+          rawAutos.push({ env: host.id, envName: host.name, auto })
+        }
+        diagnostics.push(`${host.name}: ${list.length} scheduled automations`)
+      } else {
+        diagnostics.push(`${host.name} automations list FAILED: ${(autosRes.reason as Error)?.message ?? autosRes.reason}`)
+      }
+    })
+  )
+
+  const bot = await readBotStatusFile(settings.statusFilePath, diagnostics)
+  const hidden = parseHiddenProjects(settings.hiddenProjects)
+  const chats = mergeChats(liveChats, bot, hidden)
+  const automations = buildAutomations(rawAutos, autoRunsByEnv, bot, hidden)
+
+  return {
+    chats,
+    automations,
+    botSynced: Boolean(bot),
+    botGeneratedAt: bot?.generatedAt ?? null,
+    diagnostics
+  }
+}
+
+function loadRuntimeModules() {
+  const path = clientPath()
+  if (!path) throw new Error(`Orca client path not found (exe=${process.execPath})`)
+  const outRoot = path.replace(/\/cli\/runtime\/client\.js$/, '')
+  const load = createRequire(path)
+  return { path, outRoot, load }
+}
+
+async function callPairedWithStructuredCaps(
+  env: string,
+  method: string,
+  params: Record<string, unknown>,
+  timeoutMs = 8000
+): Promise<any> {
+  const { outRoot, load } = loadRuntimeModules()
+  const store = load(`${outRoot}/shared/remote-runtime/host-store/runtime-environment-store-execution.js`)
+  if (!store.environmentStoreRunsInline()) store.useInlineEnvironmentStoreForCli()
+  const { getDefaultUserDataPath } = load(`${outRoot}/cli/runtime/profile/metadata.js`)
+  const { resolveRemoteConnection } = load(`${outRoot}/cli/runtime/pairing/runtime-remote-pairing.js`)
+  const { sendRemoteRuntimeRequestOnSocket } = load(
+    `${outRoot}/shared/remote-runtime/requests/remote-runtime-request-socket.js`
+  )
+  const connection = await resolveRemoteConnection(getDefaultUserDataPath(), null, env)
+  if (!connection) throw new Error(`No paired connection for ${env}`)
+  return await sendRemoteRuntimeRequestOnSocket(
+    connection,
+    method,
+    params,
+    timeoutMs,
+    undefined,
+    undefined,
+    undefined,
+    STRUCTURED_CAPS
+  )
+}
+
+/** Selects the chat's tab, in its own project, in this desktop's window. */
+export async function openChat(env: string, sessionId: string, worktreeId: string): Promise<ActionResult> {
+  if (!worktreeId) return { ok: false, detail: 'Missing worktreeId for this chat' }
+  const { path, load } = loadRuntimeModules()
+  const { RuntimeClient } = load(path)
+  const desktop = new RuntimeClient(undefined, 12000, null, null)
+
+  if (env === 'local') {
+    await desktop.call('agentSession.reveal', { sessionId }).catch(() => null)
+    const nav = await desktop.call('terminal.reveal', {
+      executionHostId: 'local',
+      worktreeId,
+      tabId: `agent-session:${sessionId}`
+    })
+    return nav?.result?.reveal?.navigated === true
+      ? { ok: true, detail: '' }
+      : { ok: false, detail: `Desktop did not navigate to local chat (${worktreeId})` }
+  }
+
+  // Step 1: Switch the local desktop window to the paired project.
+  const nav = await desktop.call('terminal.reveal', {
+    executionHostId: `runtime:${encodeURIComponent(env)}`,
+    worktreeId,
+    tabId: `agent-session:${sessionId}`
+  })
+  const switchedProject = nav?.result?.reveal?.navigated === true
+
+  // Step 2: Activate the exact chat tab on the paired host with `navigation: 'clients'`.
+  let tabDetail = ''
+  try {
+    const activateParams = {
+      worktree: worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`,
+      tabId: `agent-session:${sessionId}`,
+      notifyClients: true,
+      navigation: 'clients'
+    }
+    let act = await callPairedWithStructuredCaps(env, 'session.tabs.activate', activateParams, 8000)
+    if (!act?.ok) {
+      await callPairedWithStructuredCaps(env, 'agentSession.reveal', { sessionId, navigation: 'caller' }, 6000).catch(
+        () => null
+      )
+      act = await callPairedWithStructuredCaps(env, 'session.tabs.activate', activateParams, 8000)
+    }
+    if (!act?.ok) tabDetail = act?.error?.message ?? 'tab activate failed'
+  } catch (e) {
+    tabDetail = (e as Error)?.message ?? String(e)
+  }
+
+  if (switchedProject && !tabDetail) return { ok: true, detail: '' }
+  if (switchedProject && tabDetail) return { ok: false, detail: `Project opened, tab switch warning: ${tabDetail}` }
+  return {
+    ok: false,
+    detail: `Desktop did not navigate (host=runtime:${env})${tabDetail ? `; ${tabDetail}` : ''}`
+  }
+}
+
+/** Opens the workspace/pane of an automation's latest run. */
+export async function openAutomationRun(
+  env: string,
+  worktreeId: string,
+  paneKey?: string | null,
+  sessionId?: string | null
+): Promise<ActionResult> {
+  if (!worktreeId) return { ok: false, detail: 'No workspace recorded for this automation run' }
+  const { path, load } = loadRuntimeModules()
+  const { RuntimeClient } = load(path)
+  const desktop = new RuntimeClient(undefined, 12000, null, null)
+
+  let tabId = sessionId ? `agent-session:${sessionId}` : 'terminal'
+  let leafId: string | undefined
+  if (paneKey && paneKey.includes(':')) {
+    const idx = paneKey.indexOf(':')
+    tabId = paneKey.slice(0, idx)
+    leafId = paneKey.slice(idx + 1)
+  }
+
+  const executionHostId = env === 'local' ? 'local' : `runtime:${encodeURIComponent(env)}`
+  const nav = await desktop.call('terminal.reveal', {
+    executionHostId,
+    worktreeId,
+    tabId,
+    ...(leafId && leafId.length <= 128 ? { leafId } : {})
+  })
+  return nav?.result?.reveal?.navigated === true
+    ? { ok: true, detail: '' }
+    : { ok: false, detail: 'Could not open automation run workspace' }
+}
+
+/** Sends handoff or cancel prompt, waits for the turn to complete cleanly, then closes the tab. */
+export async function closeOrCancelChat(
+  env: string,
+  sessionId: string,
+  worktreeId: string,
+  prompt: string,
+  onStage?: (stage: 'sending' | 'waiting' | 'closing') => void,
+  run: Run = runCli
+): Promise<ActionResult> {
+  onStage?.('sending')
+  const sendRes = await run(['agent', 'send', sessionId, prompt, ...envArgs(env)], 30000)
+  const requestId: string | undefined = sendRes?.receipt?.requestId ?? sendRes?.requestId
+  if (!requestId) {
+    return { ok: false, detail: 'Message sent but Orca returned no requestId; tab left open for safety.' }
+  }
+
+  onStage?.('waiting')
+  const waitRes = await run(['agent', 'wait', requestId, '--timeout', '300', ...envArgs(env)], 315000)
+  const status = waitRes?.status
+  const outcome = waitRes?.outcome
+  if (status !== 'done' || outcome !== 'success') {
+    return {
+      ok: false,
+      detail: `Turn did not finish cleanly (${status ?? 'unknown'}/${outcome ?? 'unknown'}); tab kept open.`
+    }
+  }
+
+  onStage?.('closing')
+  const worktreeSelector = worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`
+  if (env === 'local') {
+    const { path, load } = loadRuntimeModules()
+    const { RuntimeClient } = load(path)
+    const desktop = new RuntimeClient(undefined, 10000, null, null)
+    const closed = await desktop.call('session.tabs.close', {
+      worktree: worktreeSelector,
+      tabId: `agent-session:${sessionId}`,
+      reason: 'user'
+    })
+    return closed?.result?.refused === true
+      ? { ok: false, detail: 'Saved, but Orca refused to close the local tab.' }
+      : { ok: true, detail: '' }
+  }
+
+  const closed = await callPairedWithStructuredCaps(
+    env,
+    'session.tabs.close',
+    {
+      worktree: worktreeSelector,
+      tabId: `agent-session:${sessionId}`,
+      reason: 'user'
+    },
+    10000
+  )
+  if (!closed?.ok || closed?.result?.refused === true) {
+    const reason = closed?.error?.message ?? 'tab close refused'
+    return { ok: false, detail: `Handoff finished, but tab stayed open (${reason}).` }
+  }
+  return { ok: true, detail: '' }
+}

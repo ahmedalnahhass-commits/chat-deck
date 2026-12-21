@@ -1,0 +1,38 @@
+# Chat Deck for Orca
+
+A clean, unified sidebar deck for all your **Orca** chats and scheduled automations across your local machine and paired remote servers.
+
+## Features
+- **Three views:**
+  - **Status:** `Waiting` (needs your decision/approval), `Follow-up` (all other open chats), `Working` (actively running), and `Done` (only chats with a saved handoff or explicitly marked Done by you).
+  - **Projects:** Collapsible per-project groups with live status counts.
+  - **Scheduled:** All Orca scheduled automations across your hosts, showing latest run status (`Needs review`, `Auto-fixed`, `Succeeded`, `Scheduled`), next run time, and **Open last run**.
+- **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.
+- **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
+- **Four clear actions per chat:**
+  - **Open:** Jump straight to the project and chat tab.
+  - **Done / Reopen:** Park a chat in the collapsed `Done` section without closing its tab (automatically reappears if new activity arrives).
+  - **Close:** Sends your configurable handoff prompt, waits for the turn to finish cleanly (`orca agent wait`), and closes the tab once saved.
+  - **Cancel (`×`):** Sends a cancellation notice and closes the tab.
+- **BiDi / RTL friendly:** Clean English UI with Unicode BiDi isolation so Arabic and mixed-language titles and summaries render cleanly without colliding with badges or buttons.
+- **Optional Bot Sync:** Point `statusFilePath` in Settings to a follow-up bot's `status.json` for AI-curated summaries, memory-only follow-up items, and automation auto-remediation logs. Works standalone without any bot.
+
+## Install in Orca
+1. Open **Orca** on your desktop (**Local** host).
+2. Go to **Settings -> Plugins -> + Add plugin -> From a Git URL...**
+3. Paste:
+   ```
+   https://github.com/ahmedalnahhass-commits/chat-deck
+   ```
+4. Enable and approve the plugin, then open **Chat Deck** from the right sidebar.
+
+## Settings
+Open **Settings -> Plugins -> Chat Deck** to customize:
+- **Hidden projects:** Comma-separated project names to hide.
+- **Bot status JSON path:** Optional local path to `status.json`.
+- **Include local machine chats:** Show local chats alongside paired servers.
+- **Close & handoff prompt / Cancel prompt:** Customize the messages sent before closing tabs.
+- **Auto-refresh interval:** Background polling interval in seconds (`0` disables).
+
+## License
+MIT. Parts of the paired-host navigation technique in `src/paired.ts` are adapted from `orca-nagne-custom` (MIT License, Copyright (c) 2026 nagne).

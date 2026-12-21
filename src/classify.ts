@@ -1,0 +1,356 @@
+// Multilingual (English + Arabic) live classification + optional Bot status.json merger.
+// Core rule: an open chat is NEVER guessed as Done by age or silence.
+// Done is reserved strictly for chats that completed a handoff/close or were explicitly marked Done by the user.
+import type { AutomationStatus, ChatBucket, DeckAutomation, DeckChat } from './protocol'
+
+export type RawAgent = {
+  orcaSessionId?: string
+  kind?: string
+  agent?: string
+  state?: string
+  worktreeId?: string
+  workspace?: string
+  repo?: string
+  hostId?: string
+  paneKey?: string
+  title?: string
+  lastAssistantMessage?: string
+  updatedAt?: number
+}
+
+export type RawAutomation = {
+  id?: string
+  name?: string
+  enabled?: boolean
+  lastRunAt?: number | null
+  nextRunAt?: number | null
+  lastRunStatus?: string | null
+  prompt?: string
+}
+
+export type BotStatusFile = {
+  generatedAt?: string
+  conversations?: Array<{
+    orcaSessionId?: string | null
+    title?: string
+    repo?: string
+    bucket?: string
+    ask?: string | null
+    due?: string | null
+    since?: string | null
+  }>
+  projects?: Array<{
+    name?: string
+    where?: string
+    next?: string
+  }>
+  automations?: Array<{
+    id?: string
+    name?: string
+    repo?: string
+    status?: string
+    summary?: string
+  }>
+}
+
+const GENERIC_CLOSERS = [
+  /إذا بدك قل[ّ]?ي/i,
+  /خبرني إذا احتجت/i,
+  /إذا احتجت شي/i,
+  /جاهز[,،]?\s*شو حابب نبل[ّ]?ش/i,
+  /let me know if you need/i,
+  /feel free to ask/i,
+  /happy to help/i
+]
+
+// Explicit handoff / ready-to-close confirmation phrases.
+const HANDOFF_DONE_SIGNALS = [
+  /انحفظ الهاندوف/,
+  /فيك تسك[ّ]?ر/,
+  /جاهز[ةه]?\s+للتسكير/,
+  /\b(handoff saved|ready to close|safe to close)\b/i
+]
+
+const WAITING_SIGNALS = [
+  /[?؟]/,
+  /\bانشر\b/,
+  /موافقتك/,
+  /قرارك/,
+  /ناطر[ةه]?\s*(كلمة|جواب|رد|موافق)/,
+  /رد\s*(بـ|ب\s*)?[\u0600-\u06FF*«"]/,
+  /شو\s*(رأيك|حابب|هو|التفسير)/,
+  /هل\s+/,
+  /تأكيد/,
+  /جر[ّ]?ب/,
+  /شوفها/,
+  /ابعتلي/,
+  /اختار/,
+  /\b(approve|approval|confirm|publish|waiting for your|please choose|should i|would you like me to|let me know which|please test|take a look)\b/i
+]
+
+const URGENT_SIGNALS = [
+  /بكرا|غد[اً]|اليوم|مستعجل|قبل الخميس|قبل آخر السنة|آخر موعد/,
+  /\b(urgent|tomorrow|today|deadline|expires|expiring|asap)\b/i
+]
+
+const AUTO_ISSUE_SIGNALS = [
+  /خطأ|فشل|تعطّل|ما اشتغل|مشكلة|timeout|503|502|500|error|failed|exception|crash|refused/i
+]
+
+const AUTO_FIXED_SIGNALS = [
+  /اتصل[ّ]?ح|أعاد[ت]?\s*تشغيل|أعدت\s*تشغيل|auto[- ]?fix|retried and succeeded|recovered/i
+]
+
+export function cleanSnippet(text: string | undefined | null, maxLen = 140): string {
+  if (!text) return ''
+  const plain = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`#>~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (plain.length <= maxLen) return plain
+  return `${plain.slice(0, maxLen - 1).trimEnd()}…`
+}
+
+export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent: boolean; summary: string } {
+  const msg = (agent.lastAssistantMessage ?? '').trim()
+  const summary = cleanSnippet(msg)
+  const urgent = URGENT_SIGNALS.some((re) => re.test(msg))
+
+  if (agent.state === 'working' || agent.state === 'running') {
+    return { bucket: 'working', urgent, summary }
+  }
+
+  // Only explicit handoff-saved / ready-to-close chats are auto-classified as Done.
+  if (HANDOFF_DONE_SIGNALS.some((re) => re.test(msg))) {
+    return { bucket: 'done', urgent: false, summary }
+  }
+
+  // Strip generic polite closers so they do not trigger false Waiting flags.
+  let meaningful = msg
+  for (const re of GENERIC_CLOSERS) {
+    meaningful = meaningful.replace(re, '')
+  }
+
+  if (meaningful.trim() && WAITING_SIGNALS.some((re) => re.test(meaningful))) {
+    return { bucket: 'waiting', urgent, summary }
+  }
+
+  // Every other open chat stays visible in Follow-up until the user marks it Done, Closes, or Cancels it.
+  return { bucket: 'followup', urgent, summary }
+}
+
+export function parseHiddenProjects(raw: string): string[] {
+  return raw
+    .split(/[\n,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+}
+
+export function isHiddenProject(repo: string | undefined | null, hidden: readonly string[]): boolean {
+  if (!hidden.length || !repo) return false
+  const norm = repo.trim().toLowerCase()
+  return hidden.some((h) => norm === h || norm.includes(h))
+}
+
+function normalizeBucket(value: string | undefined): ChatBucket | null {
+  if (value === 'waiting' || value === 'followup' || value === 'working' || value === 'done') {
+    return value
+  }
+  return null
+}
+
+function normalizeAutoStatus(value: string | undefined): AutomationStatus | null {
+  if (value === 'issue' || value === 'fixed' || value === 'ok' || value === 'scheduled') {
+    return value
+  }
+  return null
+}
+
+export function mergeChats(
+  liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
+  bot: BotStatusFile | null,
+  hiddenProjects: readonly string[]
+): DeckChat[] {
+  const botBySession = new Map<string, NonNullable<BotStatusFile['conversations']>[number]>()
+  const memoryOnly: NonNullable<BotStatusFile['conversations']> = []
+
+  for (const item of bot?.conversations ?? []) {
+    if (item.bucket === 'auto') continue
+    if (isHiddenProject(item.repo, hiddenProjects)) continue
+    if (item.orcaSessionId) {
+      botBySession.set(item.orcaSessionId, item)
+    } else {
+      memoryOnly.push(item)
+    }
+  }
+
+  const rows: DeckChat[] = []
+
+  for (const { env, envName, agent } of liveChats) {
+    if (!agent.orcaSessionId) continue
+    if (isHiddenProject(agent.repo, hiddenProjects)) continue
+
+    const live = classifyLiveChat(agent)
+    const botRow = botBySession.get(agent.orcaSessionId)
+    const botBucket = normalizeBucket(botRow?.bucket)
+    const isWorkingLive = agent.state === 'working' || agent.state === 'running'
+
+    const bucket: ChatBucket = isWorkingLive ? 'working' : (botBucket ?? live.bucket)
+    const botAsk = botRow?.ask ?? ''
+    const summary = botAsk ? cleanSnippet(botAsk, 160) : live.summary
+    const due = botRow?.due ?? null
+    const urgent =
+      live.urgent ||
+      Boolean(due && URGENT_SIGNALS.some((re) => re.test(due))) ||
+      Boolean(botAsk && URGENT_SIGNALS.some((re) => re.test(botAsk)))
+
+    rows.push({
+      key: `${env}:${agent.orcaSessionId}`,
+      env,
+      envName,
+      sessionId: agent.orcaSessionId,
+      worktreeId: agent.worktreeId ?? '',
+      title: (agent.title || botRow?.title || 'Untitled chat').trim(),
+      repo: (agent.repo || botRow?.repo || 'Workspace').trim(),
+      bucket,
+      summary,
+      urgent,
+      due,
+      state: agent.state ?? 'done',
+      updatedAt: typeof agent.updatedAt === 'number' ? agent.updatedAt : null,
+      source: botRow ? 'bot' : 'live',
+      hasTab: true
+    })
+  }
+
+  // Add bot-reported memory items that do not have an open chat tab yet.
+  memoryOnly.forEach((item, idx) => {
+    const bucket = normalizeBucket(item.bucket) ?? 'followup'
+    const summary = cleanSnippet(item.ask ?? '', 160)
+    const itemDue = item.due ?? null
+    rows.push({
+      key: `memory:${idx}:${item.repo ?? 'global'}:${item.title ?? idx}`,
+      env: 'memory',
+      envName: 'Memory',
+      sessionId: null,
+      worktreeId: '',
+      title: (item.title || 'Follow-up item').trim(),
+      repo: (item.repo || 'Project memory').trim(),
+      bucket,
+      summary,
+      urgent: Boolean(itemDue && URGENT_SIGNALS.some((re) => re.test(itemDue))),
+      due: itemDue,
+      state: 'memory',
+      updatedAt: null,
+      source: 'bot',
+      hasTab: false
+    })
+  })
+
+  const bucketOrder: Record<ChatBucket, number> = { waiting: 0, followup: 1, working: 2, done: 3 }
+  rows.sort((a, b) => {
+    if (bucketOrder[a.bucket] !== bucketOrder[b.bucket]) {
+      return bucketOrder[a.bucket] - bucketOrder[b.bucket]
+    }
+    if (a.urgent !== b.urgent) return a.urgent ? -1 : 1
+    return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+  })
+
+  return rows
+}
+
+function matchLatestRun(autoName: string, runs: RawAgent[]): RawAgent | null {
+  const needle = autoName.trim().toLowerCase()
+  if (!needle) return null
+  const matching = runs.filter((r) => {
+    const title = (r.title ?? '').toLowerCase()
+    return title.startsWith(needle) || title.includes(needle)
+  })
+  if (!matching.length) return null
+  matching.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  return matching[0] ?? null
+}
+
+export function buildAutomations(
+  rawAutos: Array<{ env: string; envName: string; auto: RawAutomation }>,
+  autoRunsByEnv: Map<string, RawAgent[]>,
+  bot: BotStatusFile | null,
+  hiddenProjects: readonly string[]
+): DeckAutomation[] {
+  const botById = new Map<string, NonNullable<BotStatusFile['automations']>[number]>()
+  const botByName = new Map<string, NonNullable<BotStatusFile['automations']>[number]>()
+  for (const item of bot?.automations ?? []) {
+    if (item.id) botById.set(item.id, item)
+    if (item.name) botByName.set(item.name.trim().toLowerCase(), item)
+  }
+
+  const rows: DeckAutomation[] = []
+  for (const { env, envName, auto } of rawAutos) {
+    const name = (auto.name || 'Scheduled task').trim()
+    const id = auto.id || name
+    const runs = autoRunsByEnv.get(env) ?? []
+    const latestRun = matchLatestRun(name, runs)
+    const botEntry = botById.get(id) ?? botByName.get(name.toLowerCase())
+    const repo = (botEntry?.repo || latestRun?.repo || envName).trim()
+    if (isHiddenProject(repo, hiddenProjects)) continue
+
+    const lastRunAt =
+      typeof auto.lastRunAt === 'number'
+        ? auto.lastRunAt
+        : typeof latestRun?.updatedAt === 'number'
+          ? latestRun.updatedAt
+          : null
+    const nextRunAt = typeof auto.nextRunAt === 'number' ? auto.nextRunAt : null
+
+    const runMsg = latestRun?.lastAssistantMessage ?? ''
+    let status: AutomationStatus = 'scheduled'
+    const botStatus = normalizeAutoStatus(botEntry?.status)
+    if (botStatus) {
+      status = botStatus
+    } else if (lastRunAt === null) {
+      status = 'scheduled'
+    } else if (
+      auto.lastRunStatus === 'failed' ||
+      auto.lastRunStatus === 'error' ||
+      AUTO_ISSUE_SIGNALS.some((re) => re.test(runMsg))
+    ) {
+      status = AUTO_FIXED_SIGNALS.some((re) => re.test(runMsg)) ? 'fixed' : 'issue'
+    } else {
+      status = 'ok'
+    }
+
+    const summary = botEntry?.summary
+      ? cleanSnippet(botEntry.summary, 150)
+      : runMsg
+        ? cleanSnippet(runMsg, 150)
+        : lastRunAt
+          ? 'Completed last scheduled run.'
+          : 'Waiting for next scheduled run.'
+
+    rows.push({
+      key: `${env}:${id}`,
+      env,
+      envName,
+      id,
+      name,
+      repo,
+      enabled: auto.enabled !== false,
+      status,
+      summary,
+      lastRunAt,
+      nextRunAt,
+      runWorktreeId: latestRun?.worktreeId ?? null,
+      runPaneKey: latestRun?.paneKey ?? null,
+      runSessionId: latestRun?.orcaSessionId ?? null
+    })
+  }
+
+  const order: Record<AutomationStatus, number> = { issue: 0, fixed: 1, ok: 2, scheduled: 3 }
+  rows.sort((a, b) => {
+    if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status]
+    return (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0)
+  })
+  return rows
+}

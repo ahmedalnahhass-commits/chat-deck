@@ -45,6 +45,7 @@ export type DeckSettings = {
   closePrompt: string
   cancelPrompt: string
   autoRefreshSeconds: number
+  motion: boolean
 }
 
 export type ClosingJob = {
@@ -61,6 +62,7 @@ export type DeckSnapshot = {
   botGeneratedAt: string | null
   closingJobs: ClosingJob[]
   autoRefreshSeconds: number
+  motion: boolean
   diagnostics: string[]
 }
 
@@ -87,6 +89,8 @@ export type JobUpdateEvent = {
 declare module 'orca' {
   interface PluginRequests {
     'deck.scan': { input: Record<string, never>; output: DeckSnapshot }
+    /** The last scan of this worker, null before the first one. */
+    'deck.last': { input: Record<string, never>; output: DeckSnapshot | null }
     'deck.active': { input: Record<string, never>; output: ActiveChat }
     'deck.loadMarks': { input: Record<string, never>; output: Marks | null }
     'deck.saveMarks': { input: Marks; output: ActionResult }

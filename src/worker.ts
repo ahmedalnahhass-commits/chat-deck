@@ -3,7 +3,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, scanDeck } from './paired'
 import { loadMarks, saveMarks } from './marks'
-import type { ClosingJob, DeckSettings } from './protocol'
+import type { ClosingJob, DeckSettings, DeckSnapshot } from './protocol'
 import { checkUpdate, runUpdate } from './update'
 
 const DEFAULT_SETTINGS: DeckSettings = {
@@ -14,7 +14,8 @@ const DEFAULT_SETTINGS: DeckSettings = {
     'Save a concise handoff summary and update project memory/docs if present (commit and push if applicable), then confirm you are ready to close.',
   cancelPrompt:
     'Stop work on this task. It has been cancelled; briefly acknowledge cancellation so this tab can be closed.',
-  autoRefreshSeconds: 5
+  autoRefreshSeconds: 5,
+  motion: true
 }
 
 const text = (e: unknown): string => String((e as Error)?.message ?? e).slice(0, 320)
@@ -37,7 +38,8 @@ async function readSettings(orca: OrcaWorkerApi): Promise<DeckSettings> {
       autoRefreshSeconds:
         typeof raw.autoRefreshSeconds === 'number' && Number.isFinite(raw.autoRefreshSeconds)
           ? Math.max(0, Math.min(600, Math.round(raw.autoRefreshSeconds)))
-          : DEFAULT_SETTINGS.autoRefreshSeconds
+          : DEFAULT_SETTINGS.autoRefreshSeconds,
+      motion: typeof raw.motion === 'boolean' ? raw.motion : DEFAULT_SETTINGS.motion
     }
   } catch {
     return DEFAULT_SETTINGS
@@ -46,16 +48,19 @@ async function readSettings(orca: OrcaWorkerApi): Promise<DeckSettings> {
 
 export default function activate(orca: OrcaWorkerApi): void {
   const closingJobs = new Map<string, ClosingJob>()
+  let last: DeckSnapshot | null = null
 
   orca.panels.handle('deck.scan', async () => {
     const settings = await readSettings(orca)
     try {
       const data = await scanDeck(settings)
-      return {
+      last = {
         ...data,
         closingJobs: [...closingJobs.values()],
-        autoRefreshSeconds: settings.autoRefreshSeconds
+        autoRefreshSeconds: settings.autoRefreshSeconds,
+        motion: settings.motion
       }
+      return last
     } catch (e) {
       return {
         chats: [],
@@ -64,10 +69,13 @@ export default function activate(orca: OrcaWorkerApi): void {
         botGeneratedAt: null,
         closingJobs: [...closingJobs.values()],
         autoRefreshSeconds: settings.autoRefreshSeconds,
+        motion: settings.motion,
         diagnostics: [`scan FAILED: ${text(e)}`, `platform=${process.platform}`, `exe=${process.execPath}`]
       }
     }
   })
+
+  orca.panels.handle('deck.last', async () => last && { ...last, closingJobs: [...closingJobs.values()] })
 
   orca.panels.handle('deck.active', async () => {
     try {

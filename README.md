@@ -11,11 +11,13 @@
 ## Features
 - **Three views:**
   - **Status:** `Waiting` (needs your decision/approval), `Follow-up` (all other open chats), `Working` (actively running), and `Done` (only chats with a saved handoff or explicitly marked Done by you).
-  - **Projects:** Collapsible per-project groups with live status counts.
+  - **Projects:** One card per project, sorted by what is happening: running first, then waiting for you (opened for you), then follow-up, with finished projects as small tiles at the bottom.
   - **Scheduled:** All Orca scheduled automations across your hosts, showing latest run status (`Needs review`, `Auto-fixed`, `Succeeded`, `Scheduled`), next run time, and **Open last run**.
 - **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.
 - **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
-- **See where you are:** The chat open in Orca is the only card with a colored border and a `You're here` badge, and its title stays pinned at the top as `Open now`.
+- **See where you are:** The chat open in Orca carries a `You're here` badge, and so does its project card while folded.
+- **Motion with a purpose:** Working chats pulse, and a chat glides to its new section when its status changes. Motion stops while the panel is hidden, follows your system's reduced-motion preference, and has its own switch in Settings.
+- **Fits any width:** The layout adapts to the panel's width, in dark and light themes.
 - **One-click update:** An `Update to x.y.z` button appears when a new version is published. Chat Deck reads its public version tags on GitHub to check, and sends nothing about you or your chats.
 - **Marks survive a reinstall:** `Done` and `Later` marks are backed up in `.chat-deck/marks.json` in your home folder (chat IDs only), and copied next to the bot status file when one is set, so a follow-up bot can respect them.
 - **Clear actions per chat:**
@@ -43,6 +45,7 @@ Open **Settings -> Plugins -> Chat Deck** to customize:
 - **Include local machine chats:** Show local chats alongside paired servers.
 - **Close & handoff prompt / Cancel prompt:** Customize the messages sent before closing tabs.
 - **Auto-refresh interval:** Background polling interval in seconds (`0` disables).
+- **Motion:** Turn animations on or off.
 
 ## License
 MIT. Parts of the paired-host navigation technique in `src/paired.ts` are adapted from `orca-nagne-custom` (MIT License, Copyright (c) 2026 nagne).

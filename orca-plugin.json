@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "chat-deck",
   "name": "Chat Deck",
-  "version": "1.1.8",
+  "version": "1.2.0",
   "description": "Unified sidebar deck for all your Orca chats and scheduled automations across local and paired servers, with one-click jump, Done/Reopen, handoff-close, and cancel.",
   "author": {
     "name": "Ahmad Nahas",
@@ -17,8 +17,12 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "capabilities": [
-    { "kind": "storage:own" },
-    { "kind": "settings:own" }
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    }
   ],
   "contributes": {
     "panels": [
@@ -26,8 +30,8 @@
         "id": "chat-deck",
         "title": "Chat Deck",
         "icon": "agent",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel/index.html",
+        "ui": "html"
       }
     ],
     "settings": [
@@ -78,6 +82,13 @@
         "default": 5,
         "minimum": 0,
         "maximum": 600
+      },
+      {
+        "key": "motion",
+        "title": "Motion",
+        "description": "Animate working chats and status changes. Your system's reduced-motion preference always wins.",
+        "type": "boolean",
+        "default": true
       }
     ]
   }

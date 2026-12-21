@@ -69,6 +69,9 @@ export type ActionResult = { ok: boolean; detail: string }
 /** Chat tab currently shown in the desktop window; `key` matches `DeckChat.key`, null when no chat is shown. */
 export type ActiveChat = { key: string | null; detail: string }
 
+/** Chat key -> the chat's `updatedAt` when the user marked it. */
+export type Marks = { done: Record<string, number>; later: Record<string, number> }
+
 /** `latest` is set only when a newer version can be installed. */
 export type UpdateInfo = { latest: string | null; detail: string }
 
@@ -85,6 +88,8 @@ declare module 'orca' {
   interface PluginRequests {
     'deck.scan': { input: Record<string, never>; output: DeckSnapshot }
     'deck.active': { input: Record<string, never>; output: ActiveChat }
+    'deck.loadMarks': { input: Record<string, never>; output: Marks | null }
+    'deck.saveMarks': { input: Marks; output: ActionResult }
     'deck.checkUpdate': { input: Record<string, never>; output: UpdateInfo }
     'deck.update': { input: Record<string, never>; output: ActionResult }
     'deck.open': { input: { env: string; sessionId: string; worktreeId: string }; output: ActionResult }

@@ -1,6 +1,12 @@
-# Chat Deck for Orca
+<p align="center">
+  <img src="assets/icon.svg" width="96" height="96" alt="Chat Deck icon" />
+</p>
 
-A clean, unified sidebar deck for all your **Orca** chats and scheduled automations across your local machine and paired remote servers.
+<h1 align="center">Chat Deck for Orca</h1>
+
+<p align="center">
+  A clean, unified sidebar deck for all your <strong>Orca</strong> chats and scheduled automations across your local machine and paired remote servers.
+</p>
 
 ## Features
 - **Three views:**
@@ -11,6 +17,7 @@ A clean, unified sidebar deck for all your **Orca** chats and scheduled automati
 - **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
 - **See where you are:** The chat open in Orca is the only card with a colored border and a `You're here` badge, and its title stays pinned at the top as `Open now`.
 - **One-click update:** An `Update to x.y.z` button appears when a new version is published. Chat Deck reads its public version tags on GitHub to check, and sends nothing about you or your chats.
+- **Marks survive a reinstall:** `Done` and `Later` marks are backed up in `.chat-deck/marks.json` in your home folder (chat IDs only), and copied next to the bot status file when one is set, so a follow-up bot can respect them.
 - **Clear actions per chat:**
   - **Open:** Jump straight to the project and chat tab.
   - **Later / Now:** Move a `Waiting` chat to `Follow-up` for when you have time, and back again (also returns to `Waiting` if new activity needs you).

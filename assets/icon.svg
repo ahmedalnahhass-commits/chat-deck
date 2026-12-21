@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="cd-bg" x1="256" y1="12" x2="256" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#121C32"/>
+      <stop offset="100%" stop-color="#080D18"/>
+    </linearGradient>
+    <radialGradient id="cd-glow" cx="65%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cd-rim" x1="256" y1="12" x2="256" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="cd-back-card" x1="156" y1="88" x2="428" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="cd-front-card" x1="84" y1="162" x2="376" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16233D"/>
+      <stop offset="100%" stop-color="#0D1526"/>
+    </linearGradient>
+    <linearGradient id="cd-front-stroke" x1="84" y1="162" x2="376" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <filter id="cd-shadow" x="48" y="130" width="368" height="334" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#020617" flood-opacity="0.62"/>
+    </filter>
+  </defs>
+
+  <!-- Base obsidian squircle -->
+  <rect x="12" y="12" width="488" height="488" rx="116" fill="url(#cd-bg)"/>
+  <rect x="12" y="12" width="488" height="488" rx="116" fill="url(#cd-glow)"/>
+  <rect x="14" y="14" width="484" height="484" rx="114" stroke="url(#cd-rim)" stroke-width="4"/>
+
+  <!-- Back deck layer -->
+  <rect x="156" y="88" width="272" height="224" rx="52" fill="url(#cd-back-card)"/>
+  <path d="M208 92 H376 C402 92 424 114 424 140 V148 C424 124 402 106 376 106 H208 C182 106 160 124 160 148 V140 C160 114 182 92 208 92 Z" fill="#FFFFFF" fill-opacity="0.28"/>
+
+  <!-- Front chat card -->
+  <g filter="url(#cd-shadow)">
+    <path d="M136 162 H324 C352.719 162 376 185.281 376 214 V328 C376 356.719 352.719 380 324 380 H176 L104 422 C94.2 427.7 84 420.6 84 409.2 V214 C84 185.281 107.281 162 136 162 Z" fill="url(#cd-front-card)" stroke="url(#cd-front-stroke)" stroke-width="11" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Three status & chat dots: Working, Waiting, Follow-up -->
+  <circle cx="158" cy="272" r="25" fill="#22C55E"/>
+  <circle cx="230" cy="272" r="25" fill="#F59E0B"/>
+  <circle cx="302" cy="272" r="25" fill="#38BDF8"/>
+</svg>

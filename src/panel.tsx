@@ -65,6 +65,7 @@ const activeDetail = atom<string>('not checked yet')
 const updateVersion = atom<string | null>(null)
 const updateDetail = atom<string>('not checked yet')
 const updating = atom(false)
+const marksDetail = atom<string>('not saved yet')
 
 // Persisted map of user-marked Done chat key -> updatedAt timestamp when marked Done.
 // Any newer activity automatically moves the chat back out of Done.
@@ -278,9 +279,46 @@ async function openAutoRun(auto: DeckAutomation): Promise<void> {
   }
 }
 
+async function saveMarks(): Promise<void> {
+  try {
+    const res = await plugin.request(
+      'deck.saveMarks',
+      { done: read(markedDone), later: read(markedLater) },
+      { timeoutMs: 15000 }
+    )
+    set(marksDetail, res.ok ? 'saved' : `save FAILED: ${res.detail}`)
+  } catch (e) {
+    set(marksDetail, `save FAILED: ${String((e as Error)?.message ?? e)}`)
+  }
+}
+
+const hasMarks = (): boolean =>
+  Object.keys(read(markedDone)).length > 0 || Object.keys(read(markedLater)).length > 0
+
+// Orca wipes plugin storage when the plugin is removed; a reinstall then starts empty and restores from the backup.
+async function restoreMarks(): Promise<void> {
+  if (!hasMarks()) {
+    try {
+      const saved = await plugin.request('deck.loadMarks', {}, { timeoutMs: 15000 })
+      if (!saved) return
+      if (!hasMarks()) {
+        set(markedDone, saved.done)
+        set(markedLater, saved.later)
+        set(marksDetail, 'restored from backup')
+        return
+      }
+    } catch (e) {
+      set(marksDetail, `restore FAILED: ${String((e as Error)?.message ?? e)}`)
+      return
+    }
+  }
+  await saveMarks()
+}
+
 function markChatDone(chat: DeckChat): void {
   const stamp = chat.updatedAt ?? Date.now()
   update(markedDone, (prev) => ({ ...prev, [chat.key]: stamp }))
+  void saveMarks()
   set(pendingConfirm, null)
   showBanner(
     {
@@ -298,12 +336,14 @@ function reopenChat(key: string): void {
     delete next[key]
     return next
   })
+  void saveMarks()
   set(banner, null)
 }
 
 function markChatLater(chat: DeckChat): void {
   const stamp = chat.updatedAt ?? Date.now()
   update(markedLater, (prev) => ({ ...prev, [chat.key]: stamp }))
+  void saveMarks()
   set(pendingConfirm, null)
   showBanner(
     {
@@ -321,6 +361,7 @@ function returnToWaiting(key: string): void {
     delete next[key]
     return next
   })
+  void saveMarks()
   set(banner, null)
 }
 
@@ -390,6 +431,7 @@ export function setup(ctx: PanelContext): () => void {
     void refresh(true)
   })
   ctx.subscriptions.push(sub)
+  void restoreMarks()
   void refresh()
   void pollActive()
   void checkForUpdate(true)
@@ -908,7 +950,8 @@ export default function Panel() {
             code={[
               ...data.diagnostics,
               `active chat: ${read(activeDetail)}`,
-              `update: ${read(updateDetail)}`
+              `update: ${read(updateDetail)}`,
+              `marks: ${read(marksDetail)}`
             ].join('\n')}
             wrap
           />

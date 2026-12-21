@@ -2,6 +2,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, scanDeck } from './paired'
+import { loadMarks, saveMarks } from './marks'
 import type { ClosingJob, DeckSettings } from './protocol'
 import { checkUpdate, runUpdate } from './update'
 
@@ -73,6 +74,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       return await findActiveChat()
     } catch (e) {
       return { key: null, detail: `FAILED: ${text(e)}` }
+    }
+  })
+
+  orca.panels.handle('deck.loadMarks', () => loadMarks())
+  orca.panels.handle('deck.saveMarks', async (marks) => {
+    try {
+      await saveMarks(marks, (await readSettings(orca)).statusFilePath)
+      return { ok: true, detail: '' }
+    } catch (e) {
+      return { ok: false, detail: text(e) }
     }
   })
 

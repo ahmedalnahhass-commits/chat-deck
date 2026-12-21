@@ -432,8 +432,8 @@ function ChatCard({
 
   return (
     <Box
-      border={isActive ? 'success' : 'neutral'}
-      background={isActive ? 'muted' : 'card'}
+      border={isActive ? 'warning' : 'neutral'}
+      background={isActive || bucket === 'waiting' ? 'warning' : 'card'}
       radius="md"
       padding="sm"
       direction="column"
@@ -441,7 +441,7 @@ function ChatCard({
     >
       <Row justify="between" align="center" gap="xs">
         <Row gap="xs" align="center" wrap>
-          {isActive ? <Badge tone="success">You're here</Badge> : null}
+          {isActive ? <Badge tone="warning">You're here</Badge> : null}
           {showRepo ? (
             <Badge tone="neutral">{chat.repo}</Badge>
           ) : (
@@ -720,7 +720,7 @@ export default function Panel() {
       ) : null}
 
       {openNow ? (
-        <Box border="success" background="muted" radius="sm" paddingX="sm" paddingY="xs">
+        <Box border="warning" background="warning" radius="sm" paddingX="sm" paddingY="xs">
           <Text size="xs" weight="semibold">{`Open now: ${bidi(openNow.title)}`}</Text>
         </Box>
       ) : null}

@@ -1,10 +1,10 @@
-// One-click self update. Compares the installed version with the published manifest, then runs Orca's own
+// One-click self update. Compares the installed version with the published version tags, then runs Orca's own
 // `plugin update`. Never passes --approve: an update that asks for new access is left for the user to approve.
 import { runCli, type Run } from './paired'
 import type { ActionResult, UpdateInfo } from './protocol'
 
 const PLUGIN_KEY = 'ahmedalnahhass-commits.chat-deck'
-const MANIFEST_URL = 'https://raw.githubusercontent.com/ahmedalnahhass-commits/chat-deck/main/orca-plugin.json'
+const REFS_URL = 'https://github.com/ahmedalnahhass-commits/chat-deck.git/info/refs?service=git-upload-pack'
 
 type PluginRow = { pluginKey?: string; version?: string; isDev?: boolean }
 
@@ -22,11 +22,21 @@ export function isNewer(latest: string, current: string): boolean {
   return false
 }
 
+/** Highest vX.Y.Z tag in a Git ref listing, without the `v`. */
+export function latestTag(refs: string): string | null {
+  let best: string | null = null
+  for (const m of refs.matchAll(/refs\/tags\/v(\d+\.\d+\.\d+)(?![\w.-])/g)) {
+    if (best === null || isNewer(m[1]!, best)) best = m[1]!
+  }
+  return best
+}
+
+// The live ref listing is never cached, unlike raw files, and holds the same tags `plugin update` installs from.
 async function fetchLatestVersion(): Promise<string> {
-  const res = await fetch(MANIFEST_URL, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
+  const res = await fetch(REFS_URL, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
-  const version = ((await res.json()) as { version?: unknown }).version
-  if (typeof version !== 'string') throw new Error('published manifest has no version')
+  const version = latestTag(await res.text())
+  if (!version) throw new Error('no version tag published')
   return version
 }
 

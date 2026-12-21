@@ -453,7 +453,10 @@ function ChatCard({
             <Badge tone="accent">{closingMode === 'close' ? 'Saving handoff...' : 'Cancelling...'}</Badge>
           ) : null}
         </Row>
-        {chat.updatedAt ? <RelativeTime at={chat.updatedAt} muted /> : <Text muted size="xs">Memory</Text>}
+        {/* Keeps the time on one line when the badges fill the row. */}
+        <Box shrink={false}>
+          {chat.updatedAt ? <RelativeTime at={chat.updatedAt} muted /> : <Text muted size="xs">Memory</Text>}
+        </Box>
       </Row>
 
       <Stack gap="xs">

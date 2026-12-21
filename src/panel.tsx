@@ -66,7 +66,7 @@ const markedDone = atom<Record<string, number>>('marked-done', {}, { persist: 's
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 let bannerTimer: ReturnType<typeof setTimeout> | null = null
 let panelVisibleAtom: PanelContext['visible'] | null = null
-let activeIntervalSeconds = 45
+let activeIntervalSeconds = 10
 
 function isUserMarkedDone(chat: DeckChat, doneMap: Record<string, number>): boolean {
   const markedAt = doneMap[chat.key]
@@ -330,7 +330,7 @@ function ChatCard({
 
       {isConfirming && confirm ? (
         <Box
-          border={confirm.mode === 'cancel' ? 'danger' : 'accent'}
+          border={confirm.mode === 'cancel' ? 'danger' : 'warning'}
           background="muted"
           radius="sm"
           padding="xs"
@@ -345,12 +345,14 @@ function ChatCard({
           <Row gap="xs">
             <Button
               size="xs"
+              variant="solid"
               tone={confirm.mode === 'cancel' ? 'danger' : 'accent'}
+              icon={confirm.mode === 'cancel' ? 'close' : 'check'}
               onPress={() => startCloseOrCancel(chat, confirm.mode)}
             >
               {confirm.mode === 'cancel' ? 'Confirm cancel' : 'Save handoff & close'}
             </Button>
-            <Button size="xs" variant="ghost" onPress={() => set(pendingConfirm, null)}>
+            <Button size="xs" variant="outline" onPress={() => set(pendingConfirm, null)}>
               Back
             </Button>
           </Row>

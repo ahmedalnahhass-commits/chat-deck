@@ -106,6 +106,7 @@ export function cleanSnippet(text: string | undefined | null, maxLen = 140): str
   const plain = text
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+|file:\/\/\/\S+/g, '')
     .replace(/[*_`#>~]+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -113,18 +114,36 @@ export function cleanSnippet(text: string | undefined | null, maxLen = 140): str
   return `${plain.slice(0, maxLen - 1).trimEnd()}…`
 }
 
+/** For longer messages, pull the last non-empty question/action paragraph so the card shows the real ask. */
+function extractBestSnippet(msg: string, isWaiting: boolean): string {
+  if (!msg) return ''
+  if (isWaiting && msg.length > 160) {
+    const lines = msg
+      .split(/\n+/)
+      .map((l) => cleanSnippet(l, 150))
+      .filter((l) => l.length > 8)
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (WAITING_SIGNALS.some((re) => re.test(lines[i]!))) {
+        return lines[i]!
+      }
+    }
+    const tail = lines[lines.length - 1]
+    if (tail) return tail
+  }
+  return cleanSnippet(msg, 145)
+}
+
 export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent: boolean; summary: string } {
   const msg = (agent.lastAssistantMessage ?? '').trim()
-  const summary = cleanSnippet(msg)
   const urgent = URGENT_SIGNALS.some((re) => re.test(msg))
 
   if (agent.state === 'working' || agent.state === 'running') {
-    return { bucket: 'working', urgent, summary }
+    return { bucket: 'working', urgent, summary: cleanSnippet(msg, 145) }
   }
 
   // Only explicit handoff-saved / ready-to-close chats are auto-classified as Done.
   if (HANDOFF_DONE_SIGNALS.some((re) => re.test(msg))) {
-    return { bucket: 'done', urgent: false, summary }
+    return { bucket: 'done', urgent: false, summary: cleanSnippet(msg, 145) }
   }
 
   // Strip generic polite closers so they do not trigger false Waiting flags.
@@ -134,11 +153,11 @@ export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent:
   }
 
   if (meaningful.trim() && WAITING_SIGNALS.some((re) => re.test(meaningful))) {
-    return { bucket: 'waiting', urgent, summary }
+    return { bucket: 'waiting', urgent, summary: extractBestSnippet(meaningful, true) }
   }
 
   // Every other open chat stays visible in Follow-up until the user marks it Done, Closes, or Cancels it.
-  return { bucket: 'followup', urgent, summary }
+  return { bucket: 'followup', urgent, summary: cleanSnippet(msg, 145) }
 }
 
 export function parseHiddenProjects(raw: string): string[] {

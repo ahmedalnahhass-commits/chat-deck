@@ -112,6 +112,74 @@ function isAutomationRun(agent: RawAgent): boolean {
   return ws.startsWith('auto-')
 }
 
+// Cache full last assistant replies per chat + updatedAt so `agent read` runs only once per new message.
+const fullMessageCache = new Map<string, { updatedAt: number; text: string }>()
+
+async function enrichFullMessages(
+  liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
+  bot: BotStatusFile | null,
+  hidden: readonly string[],
+  run: Run,
+  diagnostics: string[]
+): Promise<void> {
+  const botSessions = new Set(
+    (bot?.conversations ?? []).map((c) => c.orcaSessionId).filter((id): id is string => Boolean(id))
+  )
+
+  const toFetch: Array<{ env: string; agent: RawAgent; cacheKey: string; stamp: number }> = []
+  for (const { env, agent } of liveChats) {
+    if (!agent.orcaSessionId) continue
+    if (agent.state === 'working' || agent.state === 'running') continue
+    if (botSessions.has(agent.orcaSessionId)) continue
+    if (hidden.length && agent.repo && hidden.some((h) => agent.repo!.toLowerCase().includes(h))) continue
+
+    const cacheKey = `${env}:${agent.orcaSessionId}`
+    const stamp = typeof agent.updatedAt === 'number' ? agent.updatedAt : 0
+    const cached = fullMessageCache.get(cacheKey)
+    if (cached && cached.updatedAt === stamp) {
+      if (cached.text) agent.lastAssistantMessage = cached.text
+      continue
+    }
+    toFetch.push({ env, agent, cacheKey, stamp })
+  }
+
+  if (toFetch.length === 0) return
+
+  // Fetch up to 6 at a time, newest first, capping at 30 per refresh so cold startup stays fast.
+  toFetch.sort((a, b) => b.stamp - a.stamp)
+  const batchList = toFetch.slice(0, 30)
+  const CONCURRENCY = 6
+  let fetched = 0
+
+  for (let i = 0; i < batchList.length; i += CONCURRENCY) {
+    const slice = batchList.slice(i, i + CONCURRENCY)
+    await Promise.allSettled(
+      slice.map(async ({ env, agent, cacheKey, stamp }) => {
+        try {
+          const res = await run(['agent', 'read', agent.orcaSessionId!, '--limit', '6', ...envArgs(env)], 12000)
+          const entries: Array<{ kind?: string; role?: string; text?: string }> = res?.entries ?? []
+          let fullText = ''
+          for (let j = entries.length - 1; j >= 0; j--) {
+            const e = entries[j]
+            if (e?.kind === 'message' && e.role === 'assistant' && typeof e.text === 'string' && e.text.trim()) {
+              fullText = e.text.trim()
+              break
+            }
+          }
+          fullMessageCache.set(cacheKey, { updatedAt: stamp, text: fullText })
+          if (fullText) {
+            agent.lastAssistantMessage = fullText
+            fetched++
+          }
+        } catch {
+          // Keep truncated snippet from `agent list` on read timeout/failure.
+        }
+      })
+    )
+  }
+  diagnostics.push(`full-message reads: ${fetched}/${batchList.length} (cache size ${fullMessageCache.size})`)
+}
+
 export async function scanDeck(
   settings: DeckSettings,
   run: Run = runCli
@@ -191,6 +259,7 @@ export async function scanDeck(
 
   const bot = await readBotStatusFile(settings.statusFilePath, diagnostics)
   const hidden = parseHiddenProjects(settings.hiddenProjects)
+  await enrichFullMessages(liveChats, bot, hidden, run, diagnostics)
   const chats = mergeChats(liveChats, bot, hidden)
   const automations = buildAutomations(rawAutos, autoRunsByEnv, bot, hidden)
 

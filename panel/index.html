@@ -86,8 +86,9 @@ button:disabled{opacity:.5;cursor:default}
 .cd.off{background:none;border:1.5px dashed var(--mu)}.cd.off::after{display:none}
 .next{text-align:right;font-size:11px;line-height:1.35;color:var(--mu);font-variant-numeric:tabular-nums;white-space:nowrap}.next b{display:block;color:var(--tx);font-weight:600;font-size:12px}
 .pz{font-size:11px;color:var(--mu);border:1px solid var(--line);border-radius:4px;padding:0 5px}
-.idle{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}.idle .card{margin:0}.idle .card.is-open{grid-column:1/-1}
-.idle .ph{grid-template-columns:28px 1fr auto;gap:9px;padding:9px 10px}.idle .ring{width:28px;height:28px}.idle .ring::before{inset:3px}.idle .nm{font-size:11.5px;color:var(--mu)}
+/* Finished projects are packed into columns by placeTiles(), which sets each tile's place and any extra height (--fill). */
+.idle{--cols:2;position:relative}.idle .card{position:absolute;margin:0;width:calc((100% - 10px*(var(--cols) - 1))/var(--cols))}.idle .card.is-open{width:100%}
+.idle .ph{grid-template-columns:28px 1fr auto;gap:9px;padding:calc(9px + var(--fill,0px)/2) 10px}.idle .ring{width:28px;height:28px}.idle .ring::before{inset:3px}.idle .nm{font-size:11.5px;color:var(--mu)}
 .empty{padding:26px 10px;text-align:center;color:var(--mu)}.empty b{display:block;color:var(--tx)}
 details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--orca-font-mono,monospace)}
 .typing{display:inline-flex;gap:3px;align-items:center}.typing i{width:4px;height:4px;border-radius:50%;background:var(--working)}.st .typing{margin-left:4px}
@@ -99,11 +100,10 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
 .ghost>*{position:absolute!important;left:0;right:0;top:0;margin:0!important}.ghost.fade{z-index:4;background:none}
 #deck .chat.framed::before{content:"";position:absolute;z-index:1;inset:4px;width:auto;border:1.5px solid var(--here);border-radius:9px;background:none;pointer-events:none}
 .framed .pill{left:4px;bottom:4px;width:21px;border-radius:6px 8px 0 6px}
-@container deck (min-width:520px){.idle{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
 @container deck (max-width:265px){
  .counts{grid-template-columns:repeat(4,1fr)}.counts button{font-size:10px}.counts button:first-child{grid-column:1/-1;padding:3px}.counts button:first-child strong{display:inline;font-size:12px;margin-right:5px}
- .find select{width:70px}.tabs{gap:11px;font-size:12px}.idle{grid-template-columns:1fr}.body,.auto .body{padding-left:12px}
- .ph{gap:9px;padding:10px 9px}.row{gap:8px;padding:10px 9px}.here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
+ .find select{width:70px}.tabs{gap:11px;font-size:12px}.body,.auto .body{padding-left:12px}
+ .ph{gap:9px;padding:10px 9px}.idle .ph{padding-inline:9px}.row{gap:8px;padding:10px 9px}.here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
  .pill{display:none}.me .body{min-height:0}.is-open>.row .hl{display:inline}.chat.me.is-open::before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:4px;background:var(--here);pointer-events:none}
  .acts button{padding:4px 6px}.acts .open{padding:4px 10px}}
 @container deck (max-width:200px){.tabs{gap:8px;font-size:11px}.counts button{font-size:9px}.find{flex-wrap:wrap}.find select{width:100%}.live{display:none}}
@@ -495,6 +495,90 @@ new ResizeObserver(() => {
   lastWidth = deck.offsetWidth
 }).observe(deck)
 
+// ---------- finished project tiles ----------
+const GAP = 10
+const tilesOf = () => [...list.querySelectorAll('.idle>.card')]
+const setVar = (e, name, value) => { if (e.style.getPropertyValue(name) !== value) e.style.setProperty(name, value) }
+
+/** Splits the tiles into bands: columns of closed tiles, with every open project on its own full-width line between them. */
+function planTiles(tiles, cols) {
+  const bands = []
+  const rest = [...tiles]
+  let band
+  const start = () => { band = Array.from({ length: cols }, () => ({ h: 0, tiles: [] })) }
+  const low = () => band.reduce((a, b) => (b.h < a.h ? b : a))
+  const high = () => Math.max(...band.map((c) => c.h))
+  const add = (t) => { const c = low(); c.tiles.push(t); c.h += t.h + GAP }
+  start()
+  while (rest.length) {
+    const t = rest.shift()
+    if (!t.open) { add(t); continue }
+    // Later closed tiles move up into the space beside the last ones, as long as that evens the columns out.
+    for (let i; (i = rest.findIndex((x) => !x.open)) >= 0 && low().h + rest[i].h + GAP < 2 * high() - low().h;) add(rest.splice(i, 1)[0])
+    if (band.some((c) => !c.tiles.length)) {
+      // Too few tiles left for a full line: they go below the open project instead of leaving a hole above it.
+      rest.unshift(...band.flatMap((c) => c.tiles))
+    } else {
+      for (const c of band) c.tiles.at(-1).fill = Math.round(high() - c.h)
+      bands.push(band)
+    }
+    bands.push([{ tiles: [t] }])
+    start()
+  }
+  bands.push(band)
+  return bands
+}
+function placeTiles() {
+  const els = tilesOf()
+  if (!els.length) return
+  const idle = els[0].parentElement
+  const width = idle.clientWidth
+  if (!width) return
+  const cols = width <= 265 ? 1 : width < 520 ? 2 : Math.floor((width + GAP) / (170 + GAP))
+  setVar(idle, '--cols', String(cols))
+  // Columns are chosen by the closed height, so a project that is still folding does not make tiles jump about.
+  const tiles = els.map((e) => {
+    const was = parseFloat(e.style.getPropertyValue('--fill')) || 0
+    return { e, was, open: e.classList.contains('is-open'), h: e.querySelector('.ph').getBoundingClientRect().height + 3 - was, now: e.getBoundingClientRect().height - was, fill: 0 }
+  })
+  let top = 0
+  for (const band of planTiles(tiles, cols)) {
+    const ends = band.map((c, i) => {
+      let y = top
+      for (const t of c.tiles) {
+        setVar(t.e, '--fill', `${t.fill}px`)
+        setVar(t.e, 'left', t.open || !i ? '0px' : `calc((100% + ${GAP}px)*${i}/${cols})`)
+        setVar(t.e, 'top', `${Math.round(y * 10) / 10}px`)
+        y += t.now + t.fill + GAP
+      }
+      return y
+    })
+    top = Math.max(...ends)
+  }
+  setVar(idle, 'height', `${Math.round((top - GAP) * 10) / 10}px`)
+}
+// Follows folding, new text and panel width.
+const tileSizer = new ResizeObserver(placeTiles)
+let tilesSeen = new Set()
+let tileMoves = []
+function layTiles(before) {
+  const tiles = new Set(tilesOf())
+  for (const e of tilesSeen) if (!tiles.has(e)) tileSizer.unobserve(e)
+  for (const e of tiles) if (!tilesSeen.has(e)) tileSizer.observe(e)
+  tilesSeen = tiles
+  tileMoves.splice(0).forEach((m) => m.cancel())
+  placeTiles()
+  if (!before || !motionOn()) return
+  // Tiles that changed place slide there; the project being opened or closed only unfolds.
+  const moves = [...tiles].flatMap((e) => {
+    const old = before.get(e)
+    const now = local(e)
+    if (!old || Math.abs(old.w - now.w) > 1 || (Math.abs(old.x - now.x) <= 1 && Math.abs(old.y - now.y) <= 1)) return []
+    return [[e, `translate(${old.x - now.x}px,${old.y - now.y}px)`]]
+  })
+  tileMoves = moves.map(([e, t]) => e.animate([{ transform: t }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' }))
+}
+
 // ---------- render ----------
 function focusMark() {
   const e = document.activeElement
@@ -506,6 +590,7 @@ function render() {
   const items = shownItems(all)
   const snap = capture(all)
   const focus = focusMark()
+  const tilesBefore = snap ? null : new Map(tilesOf().map((e) => [e, local(e)]))
   document.documentElement.classList.toggle('motion', motionOn())
   if (snap) deck.classList.add('snap')
 
@@ -520,6 +605,7 @@ function render() {
   put($('tabs'), [['status', 'Status'], ['projects', 'Projects'], ['scheduled', `Scheduled (${shownAutos().length})`]].map(([id, label]) => `<button role="tab" data-tab="${id}" aria-selected="${state.tab === id}" tabindex="${state.tab === id ? 0 : -1}">${label}</button>`).join(''))
   $('refresh').disabled = state.loading
   put(list, state.data ? views[state.tab](items) : `<div class="empty" data-k="empty">${state.loading ? 'Loading chats and automations...' : 'Press Refresh to load your chats.'}</div>`)
+  layTiles(tilesBefore)
   $('diag').textContent = [...(state.data?.diagnostics ?? []), `active chat: ${diag.active}`, `update: ${diag.update}`, `marks: ${diag.marks}`].join('\n')
 
   const work = new Set(list.querySelectorAll('.card.work'))

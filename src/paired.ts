@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import {
+  projectOf,
+  isHiddenProject,
   buildAutomations,
   mergeChats,
   parseHiddenProjects,
@@ -131,7 +133,7 @@ async function enrichFullMessages(
     if (!agent.orcaSessionId) continue
     if (agent.state === 'working' || agent.state === 'running') continue
     if (botSessions.has(agent.orcaSessionId)) continue
-    if (hidden.length && agent.repo && hidden.some((h) => agent.repo!.toLowerCase().includes(h))) continue
+    if (isHiddenProject(projectOf(agent), hidden)) continue
 
     const cacheKey = `${env}:${agent.orcaSessionId}`
     const stamp = typeof agent.updatedAt === 'number' ? agent.updatedAt : 0
@@ -180,6 +182,26 @@ async function enrichFullMessages(
   diagnostics.push(`full-message reads: ${fetched}/${batchList.length} (cache size ${fullMessageCache.size})`)
 }
 
+const settle = async <T>(p: Promise<T>): Promise<PromiseSettledResult<T>> => (await Promise.allSettled([p]))[0]!
+
+const BOT_LIST_MS = 5 * 60 * 1000
+const botNamesCache = new Map<string, { at: number; names: Set<string> }>()
+
+/** Names of the bots on one host. Older Orca versions have no `bot list`; their chats just show without the bot icon. */
+async function botNames(env: string, run: Run, diagnostics: string[]): Promise<Set<string>> {
+  const cached = botNamesCache.get(env)
+  if (cached && Date.now() - cached.at < BOT_LIST_MS) return cached.names
+  let names = cached?.names ?? new Set<string>()
+  try {
+    const res = await run(['bot', 'list', ...envArgs(env)], 8000)
+    names = new Set(((res?.bots ?? []) as Array<{ name?: string }>).flatMap((b) => (b.name ? [b.name] : [])))
+  } catch (e) {
+    diagnostics.push(`bot list skipped: ${(e as Error)?.message ?? e}`)
+  }
+  botNamesCache.set(env, { at: Date.now(), names })
+  return names
+}
+
 export async function scanDeck(
   settings: DeckSettings,
   run: Run = runCli
@@ -218,9 +240,10 @@ export async function scanDeck(
 
   await Promise.all(
     hosts.map(async (host) => {
-      const [agentsRes, autosRes] = await Promise.allSettled([
-        run(['agent', 'list', ...envArgs(host.id)]),
-        run(['automations', 'list', ...envArgs(host.id)])
+      const [agentsRes, autosRes, bots] = await Promise.all([
+        settle(run(['agent', 'list', ...envArgs(host.id)])),
+        settle(run(['automations', 'list', ...envArgs(host.id)])),
+        botNames(host.id, run, diagnostics)
       ])
 
       if (agentsRes.status === 'fulfilled') {
@@ -232,6 +255,7 @@ export async function scanDeck(
             runs.push(a)
           } else if (a.kind === 'chat' && a.orcaSessionId) {
             chatCount++
+            if (!a.repo && a.workspace && bots.has(a.workspace)) a.isBot = true
             liveChats.push({ env: host.id, envName: host.name, agent: a })
           }
         }

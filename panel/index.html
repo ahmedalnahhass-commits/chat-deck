@@ -9,8 +9,8 @@
 <style>
 :root{--bg:var(--orca-background,#0f1218);--s1:var(--orca-card,#161a23);--tx:var(--orca-foreground,#e9ecf3);--mu:var(--orca-muted-foreground,#929bad);
  --line:var(--orca-border,#272d3b);--s2:color-mix(in srgb,var(--tx) 6%,var(--s1));--btn:var(--orca-primary,#e9ecf3);--btn-tx:var(--orca-primary-foreground,#0f1218);--ring:var(--orca-ring,#7aa7ff);
- --waiting:#f2b544;--followup:#8fa8ff;--working:#3ddba4;--done:#8a93a6;--bad:#f07178;color-scheme:dark}
-:root.light{--waiting:#9a6200;--followup:#3f5bd0;--working:#0a7a55;--done:#667085;--bad:#c22f3a;color-scheme:light}
+ --waiting:#f2b544;--followup:#8fa8ff;--working:#3ddba4;--done:#8a93a6;--bad:#f07178;--here:#38bdf8;--here-tx:#062a3d;color-scheme:dark}
+:root.light{--waiting:#9a6200;--followup:#3f5bd0;--working:#0a7a55;--done:#667085;--bad:#c22f3a;--here:#0369a1;--here-tx:#fff;color-scheme:light}
 *{box-sizing:border-box}
 /* Room for the scrollbar stays reserved: its appearing must not count as a resize and cut a flight short. */
 html{scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -42,6 +42,9 @@ button:disabled{opacity:.5;cursor:default}
 .card{position:relative;border-radius:14px;padding:1.5px;background:var(--line);overflow:hidden;isolation:isolate;margin-bottom:10px}
 .card.need{background:var(--waiting)}.card.bad{background:var(--bad)}.card.work{background:var(--line)}
 .card.work::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:var(--d,760px);height:var(--d,760px);margin:calc(var(--d,760px)/-2);background:conic-gradient(var(--line) 0 60%,var(--working) 90%,var(--line))}
+/* A "You're here" frame marks the project holding the open chat, or a folded Status section; an open section frames just the chat. */
+.card.mine{background:var(--here)}.card.work.mine{background:color-mix(in srgb,var(--here) 45%,var(--line))}
+.card.work.mine::before{--trail:color-mix(in srgb,var(--here) 45%,var(--line));background:conic-gradient(var(--trail) 0 60%,var(--here) 90%,var(--trail))}
 .cin{background:var(--s1);border-radius:12.5px;overflow:hidden}
 .ph{display:grid;grid-template-columns:36px 1fr auto;gap:11px;width:100%;align-items:center;padding:10px 12px}
 .ph>*,.row>*{min-width:0}.ph:hover,.row:hover{background:var(--s2)}
@@ -55,6 +58,9 @@ button:disabled{opacity:.5;cursor:default}
 .auto .row{grid-template-columns:22px 1fr auto}
 .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;unicode-bidi:plaintext;text-align:left}
 .is-open>.row .t{white-space:normal;overflow-wrap:anywhere}.s-done>.row .t{color:var(--mu);font-weight:400}
+.bot{width:16px;height:16px;vertical-align:-3px;margin-right:6px;color:var(--c,var(--tx))}.ring .bot{display:block;width:18px;height:18px;margin:0;color:var(--tx)}.idle .ring .bot{width:14px;height:14px}
+/* Small tiles have no room for the badge text: a dot, beside the frame, says the same. */
+.idle .here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
 .repo{display:block;font-size:11px;color:var(--mu);overflow-wrap:anywhere}
 .dot{position:relative;width:9px;height:9px;border-radius:50%;background:var(--c)}.s-done>.row .dot{background:none;border:1.5px solid var(--c)}
 .s-working>.row .dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--c);opacity:0}
@@ -65,7 +71,12 @@ button:disabled{opacity:.5;cursor:default}
 .st,.urg,.tag{font-size:11px;font-weight:600}.st{color:var(--c)}.urg{color:var(--bad)}.tag{color:var(--mu)}
 .sum{unicode-bidi:plaintext;text-align:start;color:var(--mu);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
 .ago{color:var(--mu);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.here{font-size:11px;font-weight:600;color:var(--bg);background:var(--tx);border-radius:4px;padding:0 5px;white-space:nowrap}
+.here{font-size:11px;font-weight:600;color:var(--here-tx);background:var(--here);border-radius:4px;padding:0 5px;white-space:nowrap}
+/* The chat open in Orca: a pill in the gutter under the dot, or an edge bar and a label when the row is closed or the panel is narrow. */
+.hl{color:var(--here);font-weight:600;white-space:nowrap}.is-open>.row .hl{display:none}
+.chat.me:not(.is-open)::before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:4px;background:var(--here);pointer-events:none}
+.me .body{position:relative;min-height:92px}
+.pill{position:absolute;left:7px;top:0;bottom:11px;width:19px;border-radius:6px;background:var(--here);color:var(--here-tx);writing-mode:vertical-rl;transform:rotate(180deg);display:grid;place-items:center;font-size:10.5px;line-height:1;font-weight:700;white-space:nowrap}
 .acts{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center;margin-top:9px}
 .acts button{padding:4px 8px;border-radius:6px;font-size:12px}.acts button:hover:enabled{background:var(--line)}
 .acts .open{background:var(--btn);color:var(--btn-tx);font-weight:600;padding:4px 12px;margin-right:auto}.acts .open:hover:enabled{background:var(--btn);filter:brightness(.92)}
@@ -86,11 +97,14 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
 .cin:not(.is-open)>.fold *{visibility:hidden!important}
 .ghost{position:absolute;z-index:5;pointer-events:none;overflow:hidden;border-radius:12px;background:var(--s2)}
 .ghost>*{position:absolute!important;left:0;right:0;top:0;margin:0!important}.ghost.fade{z-index:4;background:none}
+#deck .chat.framed::before{content:"";position:absolute;z-index:1;inset:4px;width:auto;border:1.5px solid var(--here);border-radius:9px;background:none;pointer-events:none}
+.framed .pill{left:4px;bottom:4px;width:21px;border-radius:6px 8px 0 6px}
 @container deck (min-width:520px){.idle{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
 @container deck (max-width:265px){
  .counts{grid-template-columns:repeat(4,1fr)}.counts button{font-size:10px}.counts button:first-child{grid-column:1/-1;padding:3px}.counts button:first-child strong{display:inline;font-size:12px;margin-right:5px}
  .find select{width:70px}.tabs{gap:11px;font-size:12px}.idle{grid-template-columns:1fr}.body,.auto .body{padding-left:12px}
  .ph{gap:9px;padding:10px 9px}.row{gap:8px;padding:10px 9px}.here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
+ .pill{display:none}.me .body{min-height:0}.is-open>.row .hl{display:inline}.chat.me.is-open::before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:4px;background:var(--here);pointer-events:none}
  .acts button{padding:4px 6px}.acts .open{padding:4px 10px}}
 @container deck (max-width:200px){.tabs{gap:8px;font-size:11px}.counts button{font-size:9px}.find{flex-wrap:wrap}.find select{width:100%}.live{display:none}}
 /* Motion: only transform and opacity loops, off with the setting or the system's reduced-motion preference. */
@@ -167,6 +181,7 @@ function rel(at) {
 
 // ---------- templates (every outside string goes through esc) ----------
 const typing = '<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>'
+const botIcon = '<svg class="bot" viewBox="0 0 24 24" role="img" aria-label="Bot"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 7V3.500M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3ZM1.500 12v2.500M22.500 12v2.500M9.500 15.500h5"></path><circle cx="12" cy="3" r="1.600" fill="currentColor"></circle><circle cx="9" cy="11.800" r="1.500" fill="currentColor"></circle><circle cx="15" cy="11.800" r="1.500" fill="currentColor"></circle></svg>'
 const here = '<span class="here">You\'re here</span>'
 const count = (items, b) => items.filter((i) => i.b === b).length
 const sumText = (items) =>
@@ -209,13 +224,16 @@ function chatRow(item, showRepo) {
   const { c, b } = item
   const o = rowOpen(item)
   const closing = state.closing[c.key]
+  const me = c.key === state.active
+  const sub = (showRepo ? (c.isBot ? 'Bot' : esc(c.repo)) : '') + (me ? `<span class="hl">${showRepo ? ' · ' : ''}You're here</span>` : '')
   const when = b === 'working' ? typing : `<span class="ago" ${c.updatedAt ? `title="${esc(new Date(c.updatedAt).toLocaleString())}"` : ''}>${c.updatedAt ? rel(c.updatedAt) : 'Memory'}</span>`
-  return `<div class="chat s-${b} ${o ? 'is-open' : ''}" data-r="${esc(c.key)}"><button class="row" data-row="${esc(c.key)}" aria-expanded="${o}"><span class="dot"></span><span><span class="t">${esc(c.title)}</span>${
-    showRepo ? `<span class="repo">${esc(c.repo)}</span>` : ''}</span><span class="end">${c.key === state.active ? here : ''}${when}</span></button>
-<div class="fold"><div><div class="body"><div class="tags"><span class="st">${SHORT[b]}</span>${c.urgent && b !== 'done' ? '<span class="urg">Urgent</span>' : ''}${c.hasTab ? '' : '<span class="tag">Memory</span>'}${
+  return `<div class="chat s-${b} ${me ? (showRepo ? 'me framed' : 'me') : ''} ${o ? 'is-open' : ''}" data-r="${esc(c.key)}"><button class="row" data-row="${esc(c.key)}" aria-expanded="${o}"><span class="dot"></span><span><span class="t">${c.isBot ? botIcon : ''}${esc(c.title)}</span>${
+    sub ? `<span class="repo">${sub}</span>` : ''}</span><span class="end">${when}</span></button>
+<div class="fold"><div><div class="body">${me ? '<span class="pill">You\'re here</span>' : ''}<div class="tags"><span class="st">${SHORT[b]}</span>${c.urgent && b !== 'done' ? '<span class="urg">Urgent</span>' : ''}${c.hasTab ? '' : '<span class="tag">Memory</span>'}${
     closing ? `<span class="tag">${closing === 'close' ? 'Saving handoff...' : 'Cancelling...'}</span>` : ''}</div>${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}${actions(item)}</div></div></div></div>`
 }
 
+const frame = (items, status) => status + (items.some((i) => i.c.key === state.active) ? ' mine' : '')
 const box = (key, open, cls, head, body) =>
   `<section class="card ${cls} ${open ? 'is-open' : ''}" data-k="${esc(key)}"><div class="cin ${open ? 'is-open' : ''}">${head}<div class="fold"><div>${body}</div></div></div></section>`
 
@@ -229,9 +247,9 @@ function projectCard([name, raw]) {
   const items = [...raw].sort((x, y) => ORDER.indexOf(x.b) - ORDER.indexOf(y.b))
   const o = projectOpen(name, items)
   const run = items.find((i) => i.b === 'working')
-  const head = `<button class="ph" data-proj="${esc(name)}" aria-expanded="${o}"><span class="ring" style="background:${ringCss(items)}"><span>${items.length}</span></span><span><span class="nm">${esc(name)}</span><span class="now">${run ? esc(run.c.title) : sumText(items)}</span></span><span class="end">${
+  const head = `<button class="ph" data-proj="${esc(name)}" aria-expanded="${o}"><span class="ring" style="background:${ringCss(items)}"><span>${items.every((i) => i.c.isBot) ? botIcon : items.length}</span></span><span><span class="nm">${esc(name)}</span><span class="now">${run ? esc(run.c.title) : sumText(items)}</span></span><span class="end">${
     !o && items.some((i) => i.c.key === state.active) ? here : ''}${run ? typing : ''}</span></button>`
-  return box(`p:${name}`, o, run ? 'work' : count(items, 'waiting') ? 'need' : '', head, items.map((i) => chatRow(i, false)).join(''))
+  return box(`p:${name}`, o, frame(items, run ? 'work' : count(items, 'waiting') ? 'need' : ''), head, items.map((i) => chatRow(i, false)).join(''))
 }
 
 function autoRow(a) {
@@ -272,7 +290,7 @@ const views = {
       const group = items.filter((i) => i.b === b)
       if (!group.length) return ''
       const o = !state.shut[b] || group.some((i) => state.confirm?.key === i.c.key)
-      return box(`s:${b}`, o, b === 'working' ? 'work' : b === 'waiting' ? 'need' : '', sectionHead(b, b, SECTION[b], group.length, o, b === 'working'), group.map((i) => chatRow(i, true)).join(''))
+      return box(`s:${b}`, o, frame(o ? [] : group, b === 'working' ? 'work' : b === 'waiting' ? 'need' : ''), sectionHead(b, b, SECTION[b], group.length, o, b === 'working'), group.map((i) => chatRow(i, true)).join(''))
     }).join('')
     if (html) return html
     return items.length ? empty('No active chats', 'Open the Done filter to see finished chats.') : empty('No matching chats', 'Try clearing your search or filters.')
@@ -574,6 +592,8 @@ function banner(next, clearMs) {
   render()
 }
 
+const loadFailed = (why) => banner({ tone: 'warning', load: true, text: `Could not load chats: ${why}` })
+
 let refreshTimer = 0
 let refreshing = false
 async function refresh(silent) {
@@ -584,10 +604,14 @@ async function refresh(silent) {
   try {
     const data = await orca.plugin.request('deck.scan', {}, { timeoutMs: 60000 })
     state.data = data
+    // The worker answers with an empty deck when a scan fails, which would otherwise look like "no chats".
+    const scanError = data.diagnostics?.find((d) => d.startsWith('scan FAILED'))
+    if (scanError) loadFailed(scanError.replace('scan FAILED: ', ''))
+    else if (state.banner?.load) banner(null)
     state.closing = Object.fromEntries(data.closingJobs.map((j) => [j.key, j.mode]))
     void checkUpdate()
   } catch (e) {
-    if (!silent) banner({ tone: 'warning', text: `Refresh failed: ${errText(e)}` })
+    if (!silent || !state.data) loadFailed(errText(e))
   } finally {
     refreshing = false
     state.loading = false

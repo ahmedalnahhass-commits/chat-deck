@@ -17,6 +17,7 @@ export type DeckChat = {
   updatedAt: number | null
   source: 'bot' | 'live'
   hasTab: boolean
+  isBot: boolean
 }
 
 export type AutomationStatus = 'issue' | 'fixed' | 'ok' | 'scheduled'

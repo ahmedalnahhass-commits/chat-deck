@@ -65,7 +65,15 @@ export async function runUpdate(run: Run = runCli): Promise<ActionResult> {
       ? { ok: false, detail: 'Orca found nothing newer yet. Try again in a few minutes.' }
       : { ok: true, detail: '' }
   } catch (e) {
-    const reason = String((e as Error)?.message ?? e).slice(0, 200)
+    const message = String((e as Error)?.message ?? e)
+    // Orca keeps the running version until the user has read and approved the new access themselves.
+    if (/needs approval|approval_required/i.test(message)) {
+      return {
+        ok: false,
+        detail: `Orca needs your approval first. In a terminal on this computer run: orca plugin update ${PLUGIN_KEY} , then run the --approve command it prints.`
+      }
+    }
+    const reason = message.slice(0, 200)
     return { ok: false, detail: `${reason} You can also run: orca plugin update ${PLUGIN_KEY}` }
   }
 }

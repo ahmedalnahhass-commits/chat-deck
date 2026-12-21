@@ -15,9 +15,10 @@
   - **Scheduled:** All Orca scheduled automations across your hosts, showing latest run status (`Needs review`, `Auto-fixed`, `Succeeded`, `Scheduled`), next run time, and **Open last run**.
 - **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.
 - **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
-- **See where you are:** The chat open in Orca carries a `You're here` badge, and so does its project card while folded.
+- **See where you are:** The chat open in Orca carries a sky-blue `You're here` pill beside its text, with a frame in the same color around the chat in Status and around its project in Projects.
 - **Motion with a purpose:** Working chats pulse, and a chat glides to its new section when its status changes. Motion stops while the panel is hidden, follows your system's reduced-motion preference, and has its own switch in Settings.
 - **Fits any width:** The layout adapts to the panel's width, in dark and light themes.
+- **Bots stand out:** Chats of your Orca bots show a bot icon and the bot's own name.
 - **One-click update:** An `Update to x.y.z` button appears when a new version is published. Chat Deck reads its public version tags on GitHub to check, and sends nothing about you or your chats.
 - **Marks survive a reinstall:** `Done` and `Later` marks are backed up in `.chat-deck/marks.json` in your home folder (chat IDs only), and copied next to the bot status file when one is set, so a follow-up bot can respect them.
 - **Clear actions per chat:**

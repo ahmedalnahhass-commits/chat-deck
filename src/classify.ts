@@ -16,6 +16,7 @@ export type RawAgent = {
   title?: string
   lastAssistantMessage?: string
   updatedAt?: number
+  isBot?: boolean
 }
 
 export type RawAutomation = {
@@ -187,6 +188,9 @@ function normalizeAutoStatus(value: string | undefined): AutomationStatus | null
   return null
 }
 
+/** Chats outside a repo, such as a bot's own chat, go by their workspace name. */
+export const projectOf = (agent: RawAgent): string | undefined => agent.repo || agent.workspace
+
 export function mergeChats(
   liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
   bot: BotStatusFile | null,
@@ -209,7 +213,7 @@ export function mergeChats(
 
   for (const { env, envName, agent } of liveChats) {
     if (!agent.orcaSessionId) continue
-    if (isHiddenProject(agent.repo, hiddenProjects)) continue
+    if (isHiddenProject(projectOf(agent), hiddenProjects)) continue
 
     const live = classifyLiveChat(agent)
     const botRow = botBySession.get(agent.orcaSessionId)
@@ -232,7 +236,7 @@ export function mergeChats(
       sessionId: agent.orcaSessionId,
       worktreeId: agent.worktreeId ?? '',
       title: (agent.title || botRow?.title || 'Untitled chat').trim(),
-      repo: (agent.repo || botRow?.repo || 'Workspace').trim(),
+      repo: (projectOf(agent) || botRow?.repo || 'Workspace').trim(),
       bucket,
       summary,
       urgent,
@@ -240,7 +244,8 @@ export function mergeChats(
       state: agent.state ?? 'done',
       updatedAt: typeof agent.updatedAt === 'number' ? agent.updatedAt : null,
       source: botRow ? 'bot' : 'live',
-      hasTab: true
+      hasTab: true,
+      isBot: Boolean(agent.isBot)
     })
   }
 
@@ -264,7 +269,8 @@ export function mergeChats(
       state: 'memory',
       updatedAt: null,
       source: 'bot',
-      hasTab: false
+      hasTab: false,
+      isBot: false
     })
   })
 

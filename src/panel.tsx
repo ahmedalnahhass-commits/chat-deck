@@ -63,10 +63,12 @@ const banner = atom<{ tone: Tone; text: string; undoKey?: string } | null>(null)
 // Any newer activity automatically moves the chat back out of Done.
 const markedDone = atom<Record<string, number>>('marked-done', {}, { persist: 'storage' })
 
-let refreshTimer: ReturnType<typeof setInterval> | null = null
+let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let bannerTimer: ReturnType<typeof setTimeout> | null = null
 let panelVisibleAtom: PanelContext['visible'] | null = null
-let activeIntervalSeconds = 10
+let activeIntervalSeconds = 5
+let refreshInFlight = false
+let disposed = false
 
 function isUserMarkedDone(chat: DeckChat, doneMap: Record<string, number>): boolean {
   const markedAt = doneMap[chat.key]
@@ -96,20 +98,26 @@ function showBanner(next: { tone: Tone; text: string; undoKey?: string }, autoCl
   }
 }
 
-function scheduleAutoRefresh(seconds: number): void {
+function scheduleNextRefresh(): void {
   if (refreshTimer) {
-    clearInterval(refreshTimer)
+    clearTimeout(refreshTimer)
     refreshTimer = null
   }
-  activeIntervalSeconds = seconds
-  if (seconds <= 0) return
-  refreshTimer = setInterval(() => {
-    if (panelVisibleAtom && !read(panelVisibleAtom)) return
-    if (!read(loading)) void refresh(true)
-  }, seconds * 1000)
+  if (disposed || activeIntervalSeconds <= 0) return
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null
+    if (disposed) return
+    if (panelVisibleAtom && !read(panelVisibleAtom)) {
+      scheduleNextRefresh()
+      return
+    }
+    void refresh(true)
+  }, activeIntervalSeconds * 1000)
 }
 
 async function refresh(silent = false): Promise<void> {
+  if (refreshInFlight) return
+  refreshInFlight = true
   if (!silent) set(loading, true)
   try {
     const data = await plugin.request('deck.scan', {}, { timeoutMs: 60000 })
@@ -119,15 +127,15 @@ async function refresh(silent = false): Promise<void> {
       active[job.key] = job.mode
     }
     set(localClosing, active)
-    if (data.autoRefreshSeconds !== activeIntervalSeconds) {
-      scheduleAutoRefresh(data.autoRefreshSeconds)
-    }
+    activeIntervalSeconds = data.autoRefreshSeconds
   } catch (e) {
     if (!silent) {
       showBanner({ tone: 'warning', text: `Refresh failed: ${String((e as Error)?.message ?? e)}` })
     }
   } finally {
+    refreshInFlight = false
     if (!silent) set(loading, false)
+    scheduleNextRefresh()
   }
 }
 
@@ -248,6 +256,7 @@ async function startCloseOrCancel(chat: DeckChat, mode: 'close' | 'cancel'): Pro
 }
 
 export function setup(ctx: PanelContext): () => void {
+  disposed = false
   panelVisibleAtom = ctx.visible
   const sub = plugin.on('deck.jobUpdate', (ev) => {
     update(localClosing, (prev) => {
@@ -270,10 +279,10 @@ export function setup(ctx: PanelContext): () => void {
   })
   ctx.subscriptions.push(sub)
   void refresh()
-  scheduleAutoRefresh(activeIntervalSeconds)
   return () => {
+    disposed = true
     if (refreshTimer) {
-      clearInterval(refreshTimer)
+      clearTimeout(refreshTimer)
       refreshTimer = null
     }
     if (bannerTimer) {

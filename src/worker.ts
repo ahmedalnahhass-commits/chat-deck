@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS: DeckSettings = {
     'Save a concise handoff summary and update project memory/docs if present (commit and push if applicable), then confirm you are ready to close.',
   cancelPrompt:
     'Stop work on this task. It has been cancelled; briefly acknowledge cancellation so this tab can be closed.',
-  autoRefreshSeconds: 10
+  autoRefreshSeconds: 5
 }
 
 const text = (e: unknown): string => String((e as Error)?.message ?? e).slice(0, 320)

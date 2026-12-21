@@ -528,7 +528,10 @@ export default function Panel() {
     set(bucketFilter, filterBucket === b ? null : b)
   }
 
-  const bucketOrder: ChatBucket[] = filterBucket ? [filterBucket] : ['working', 'waiting', 'followup', 'done']
+  // All covers active chats only; Done chats live behind their own filter.
+  const bucketOrder: ChatBucket[] = filterBucket ? [filterBucket] : ['working', 'waiting', 'followup']
+  const statusChats = filteredChats.filter((item) => bucketOrder.includes(item.bucket))
+  const hiddenDone = filteredChats.length - statusChats.length
 
   return (
     <Stack gap="sm">
@@ -556,7 +559,7 @@ export default function Panel() {
             set(bucketFilter, null)
           }}
         >
-          {`All (${allChats.length})`}
+          All
         </Button>
         {(['waiting', 'followup', 'working', 'done'] as const).map((b) => {
           const meta = BUCKET_META[b]
@@ -632,18 +635,24 @@ export default function Panel() {
       >
         <Tab value="status" label="Status" icon="bell">
           <Stack gap="sm">
-            {filteredChats.length === 0 && !isLoading ? (
-              <EmptyState title="No matching chats" description="Try clearing your search or filters." icon="agent" />
+            {statusChats.length === 0 && !isLoading ? (
+              <EmptyState
+                title={hiddenDone > 0 ? 'No active chats' : 'No matching chats'}
+                description={
+                  hiddenDone > 0 ? 'Open the Done filter to see finished chats.' : 'Try clearing your search or filters.'
+                }
+                icon="agent"
+              />
             ) : null}
             {bucketOrder.map((b) => {
-              const items = filteredChats.filter((item) => item.bucket === b)
+              const items = statusChats.filter((item) => item.bucket === b)
               if (items.length === 0) return null
               const meta = BUCKET_META[b]
               return (
                 <Collapsible
                   key={b}
                   title={`${meta.label} (${items.length})`}
-                  defaultOpen={b !== 'done' || filterBucket === 'done'}
+                  defaultOpen
                 >
                   <Stack gap="xs">
                     {items.map(({ chat, bucket, userDone }) => (

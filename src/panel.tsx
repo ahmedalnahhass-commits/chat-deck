@@ -528,7 +528,7 @@ export default function Panel() {
     set(bucketFilter, filterBucket === b ? null : b)
   }
 
-  const bucketOrder: ChatBucket[] = filterBucket ? [filterBucket] : ['waiting', 'followup', 'working', 'done']
+  const bucketOrder: ChatBucket[] = filterBucket ? [filterBucket] : ['working', 'waiting', 'followup', 'done']
 
   return (
     <Stack gap="sm">

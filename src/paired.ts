@@ -14,7 +14,7 @@ import {
   type RawAgent,
   type RawAutomation
 } from './classify'
-import type { ActionResult, DeckAutomation, DeckChat, DeckSettings } from './protocol'
+import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings } from './protocol'
 
 const STRUCTURED_CAPS = [
   'agent-session.structured.v1',
@@ -362,6 +362,57 @@ export async function openChat(env: string, sessionId: string, worktreeId: strin
     ok: false,
     detail: `Desktop did not navigate (host=runtime:${env})${tabDetail ? `; ${tabDetail}` : ''}`
   }
+}
+
+type WindowRow = {
+  kind?: string
+  focused?: boolean
+  view?: { activeWorkspace?: { hostId?: string; workspaceKey?: string } | null }
+}
+type TabsFrame = {
+  activeTabId?: string | null
+  tabs?: Array<{ type?: string; id?: string; sessionId?: string; isActive?: boolean }>
+}
+
+/** Workspace shown in the focused window, else in the main window. */
+export function pickActiveWorkspace(windows: WindowRow[]): { env: string; worktreeId: string } | null {
+  const row = windows.find((w) => w.focused) ?? windows.find((w) => w.kind === 'main') ?? windows[0]
+  const active = row?.view?.activeWorkspace
+  if (!active?.workspaceKey) return null
+  const host = active.hostId ?? 'local'
+  const env = host.startsWith('runtime:') ? decodeURIComponent(host.slice('runtime:'.length)) : host
+  return { env, worktreeId: active.workspaceKey.replace(/^worktree:/, '') }
+}
+
+/** Session ID of the chat tab in front, or null when a terminal, file or browser tab is. */
+export function pickActiveSession(frame: TabsFrame | null | undefined): string | null {
+  const tabs = frame?.tabs ?? []
+  const front = tabs.find((t) => t.id === frame?.activeTabId) ?? tabs.find((t) => t.isActive)
+  if (front) return front.type === 'agent-session' ? (front.sessionId ?? null) : null
+  const id = frame?.activeTabId ?? ''
+  return id.startsWith('agent-session:') ? id.slice('agent-session:'.length) : null
+}
+
+/** Finds the chat the user is looking at in this desktop's window. Read-only. */
+export async function findActiveChat(): Promise<ActiveChat> {
+  const { path, load } = loadRuntimeModules()
+  const { RuntimeClient } = load(path)
+  const desktop = new RuntimeClient(undefined, 5000, null, null)
+  const listed = await desktop.call('window.list')
+  const workspace = pickActiveWorkspace(listed?.result?.windows ?? [])
+  if (!workspace) return { key: null, detail: 'no workspace in front' }
+
+  const { env, worktreeId } = workspace
+  const params = { worktree: worktreeId.startsWith('folder:') ? worktreeId : `id:${worktreeId}` }
+  const reply =
+    env === 'local'
+      ? await desktop.call('session.tabs.list', params)
+      : await callPairedWithStructuredCaps(env, 'session.tabs.list', params, 5000)
+  if (reply?.ok === false) throw new Error(reply.error?.message ?? 'tab list refused')
+  const sessionId = pickActiveSession(reply?.result)
+  return sessionId
+    ? { key: `${env}:${sessionId}`, detail: 'chat tab in front' }
+    : { key: null, detail: 'front tab is not a chat' }
 }
 
 /** Opens the workspace/pane of an automation's latest run. */

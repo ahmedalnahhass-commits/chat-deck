@@ -1,8 +1,9 @@
 // Chat Deck trusted-worker: scans local/paired Orca hosts, opens chats, and runs safe handoff-close jobs.
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
-import { closeOrCancelChat, openAutomationRun, openChat, scanDeck } from './paired'
+import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, scanDeck } from './paired'
 import type { ClosingJob, DeckSettings } from './protocol'
+import { checkUpdate, runUpdate } from './update'
 
 const DEFAULT_SETTINGS: DeckSettings = {
   hiddenProjects: '',
@@ -66,6 +67,17 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }
   })
+
+  orca.panels.handle('deck.active', async () => {
+    try {
+      return await findActiveChat()
+    } catch (e) {
+      return { key: null, detail: `FAILED: ${text(e)}` }
+    }
+  })
+
+  orca.panels.handle('deck.checkUpdate', () => checkUpdate())
+  orca.panels.handle('deck.update', () => runUpdate())
 
   orca.panels.handle('deck.open', async ({ env, sessionId, worktreeId }) => {
     try {

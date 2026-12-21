@@ -1,4 +1,4 @@
-// Chat Deck panel (v1.1.0): English-only UI with BiDi-safe Arabic/mixed text layout,
+// Chat Deck panel: English-only UI with BiDi-safe Arabic/mixed text layout,
 // 3 tabs (Status / Projects / Scheduled), All + 4 status filter pills, and Open / Done / Close / Cancel actions.
 // Done section strictly holds chats that completed a handoff or were explicitly marked Done by the user.
 import {
@@ -48,6 +48,8 @@ const AUTO_META: Record<AutomationStatus, { label: string; tone: Tone }> = {
 // Unicode First-Strong Isolate keeps Arabic/mixed titles and summaries cleanly ordered in an English LTR UI.
 const bidi = (text: string): string => (text ? `\u2068${text}\u2069` : '')
 
+type Banner = { tone: Tone; text: string; undo?: { key: string; from: 'done' | 'later' } }
+
 const snapshot = atom<DeckSnapshot | null>(null)
 const loading = atom(false)
 const activeTab = atom<string>('status')
@@ -57,12 +59,28 @@ const projectFilter = atom<string>('ALL')
 const openingKey = atom<string | null>(null)
 const localClosing = atom<Record<string, 'close' | 'cancel'>>({})
 const pendingConfirm = atom<{ key: string; mode: 'close' | 'cancel' } | null>(null)
-const banner = atom<{ tone: Tone; text: string; undoKey?: string } | null>(null)
+const banner = atom<Banner | null>(null)
+const activeKey = atom<string | null>(null)
+const activeDetail = atom<string>('not checked yet')
+const updateVersion = atom<string | null>(null)
+const updateDetail = atom<string>('not checked yet')
+const updating = atom(false)
 
 // Persisted map of user-marked Done chat key -> updatedAt timestamp when marked Done.
 // Any newer activity automatically moves the chat back out of Done.
 const markedDone = atom<Record<string, number>>('marked-done', {}, { persist: 'storage' })
 
+// Persisted map of chat key -> updatedAt when the user pushed a waiting chat to Follow-up.
+// Like Done, newer activity in the chat lets it return to Waiting.
+const markedLater = atom<Record<string, number>>('marked-later', {}, { persist: 'storage' })
+
+const ACTIVE_POLL_MS = 2000
+const UPDATE_CHECK_MS = 30 * 60 * 1000
+
+let activeTimer: ReturnType<typeof setTimeout> | null = null
+let activeInFlight = false
+let activeHoldUntil = 0
+let lastUpdateCheck = 0
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let bannerTimer: ReturnType<typeof setTimeout> | null = null
 let panelVisibleAtom: PanelContext['visible'] | null = null
@@ -78,13 +96,23 @@ function isUserMarkedDone(chat: DeckChat, doneMap: Record<string, number>): bool
   return true
 }
 
-function effectiveBucket(chat: DeckChat, doneMap: Record<string, number>): ChatBucket {
+function isUserMarkedLater(chat: DeckChat, laterMap: Record<string, number>): boolean {
+  const markedAt = laterMap[chat.key]
+  return markedAt !== undefined && (chat.updatedAt === null || chat.updatedAt <= markedAt)
+}
+
+function effectiveBucket(
+  chat: DeckChat,
+  doneMap: Record<string, number>,
+  laterMap: Record<string, number>
+): ChatBucket {
   if (chat.state === 'working' || chat.state === 'running') return 'working'
   if (isUserMarkedDone(chat, doneMap)) return 'done'
+  if (chat.bucket === 'waiting' && isUserMarkedLater(chat, laterMap)) return 'followup'
   return chat.bucket
 }
 
-function showBanner(next: { tone: Tone; text: string; undoKey?: string }, autoClearMs?: number): void {
+function showBanner(next: Banner, autoClearMs?: number): void {
   if (bannerTimer) {
     clearTimeout(bannerTimer)
     bannerTimer = null
@@ -122,6 +150,7 @@ async function refresh(silent = false): Promise<void> {
   try {
     const data = await plugin.request('deck.scan', {}, { timeoutMs: 60000 })
     set(snapshot, data)
+    void checkForUpdate()
     const active: Record<string, 'close' | 'cancel'> = {}
     for (const job of data.closingJobs) {
       active[job.key] = job.mode
@@ -139,6 +168,64 @@ async function refresh(silent = false): Promise<void> {
   }
 }
 
+// Light poll, separate from the full scan, so the highlighted card follows tab switches quickly.
+async function pollActive(): Promise<void> {
+  if (activeInFlight) return
+  activeInFlight = true
+  if (activeTimer) {
+    clearTimeout(activeTimer)
+    activeTimer = null
+  }
+  const startedAt = Date.now()
+  try {
+    if (!panelVisibleAtom || read(panelVisibleAtom)) {
+      const res = await plugin.request('deck.active', {}, { timeoutMs: 15000 })
+      // An answer asked for before (or just after) pressing Open may still name the previous tab.
+      if (startedAt >= activeHoldUntil && read(activeKey) !== res.key) set(activeKey, res.key)
+      if (read(activeDetail) !== res.detail) set(activeDetail, res.detail)
+    }
+  } catch (e) {
+    set(activeKey, null)
+    set(activeDetail, `FAILED: ${String((e as Error)?.message ?? e)}`)
+  } finally {
+    activeInFlight = false
+    if (!disposed && activeIntervalSeconds > 0) {
+      activeTimer = setTimeout(() => void pollActive(), ACTIVE_POLL_MS)
+    }
+  }
+}
+
+async function checkForUpdate(force = false): Promise<void> {
+  if (!force && Date.now() - lastUpdateCheck < UPDATE_CHECK_MS) return
+  lastUpdateCheck = Date.now()
+  try {
+    const info = await plugin.request('deck.checkUpdate', {}, { timeoutMs: 40000 })
+    set(updateVersion, info.latest)
+    set(updateDetail, info.detail)
+  } catch (e) {
+    set(updateDetail, `FAILED: ${String((e as Error)?.message ?? e)}`)
+  }
+}
+
+async function installUpdate(): Promise<void> {
+  if (read(updating)) return
+  set(updating, true)
+  try {
+    const res = await plugin.request('deck.update', {}, { timeoutMs: 130000 })
+    if (res.ok) {
+      set(updateVersion, null)
+      showBanner({ tone: 'success', text: 'Chat Deck updated.' }, 6000)
+    } else {
+      showBanner({ tone: 'warning', text: `Update did not finish: ${res.detail}` })
+    }
+  } catch {
+    // Orca restarts the plugin while updating, which can cut this request off before it answers.
+    showBanner({ tone: 'neutral', text: 'Orca restarted Chat Deck. Press Refresh to confirm the update.' })
+  } finally {
+    set(updating, false)
+  }
+}
+
 async function openRow(chat: DeckChat): Promise<void> {
   if (!chat.hasTab || !chat.sessionId) return
   set(openingKey, chat.key)
@@ -150,8 +237,10 @@ async function openRow(chat: DeckChat): Promise<void> {
     )
     if (!res.ok) {
       showBanner({ tone: 'warning', text: `Could not open ${bidi(chat.title)}: ${res.detail}` })
-    } else if (read(banner)?.tone === 'warning') {
-      set(banner, null)
+    } else {
+      activeHoldUntil = Date.now() + 1500
+      set(activeKey, chat.key)
+      if (read(banner)?.tone === 'warning') set(banner, null)
     }
   } catch (e) {
     showBanner({
@@ -197,7 +286,7 @@ function markChatDone(chat: DeckChat): void {
     {
       tone: 'neutral',
       text: `Moved ${bidi(chat.title)} to Done.`,
-      undoKey: chat.key
+      undo: { key: chat.key, from: 'done' }
     },
     6000
   )
@@ -205,6 +294,29 @@ function markChatDone(chat: DeckChat): void {
 
 function reopenChat(key: string): void {
   update(markedDone, (prev) => {
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+  set(banner, null)
+}
+
+function markChatLater(chat: DeckChat): void {
+  const stamp = chat.updatedAt ?? Date.now()
+  update(markedLater, (prev) => ({ ...prev, [chat.key]: stamp }))
+  set(pendingConfirm, null)
+  showBanner(
+    {
+      tone: 'neutral',
+      text: `Moved ${bidi(chat.title)} to Follow-up.`,
+      undo: { key: chat.key, from: 'later' }
+    },
+    6000
+  )
+}
+
+function returnToWaiting(key: string): void {
+  update(markedLater, (prev) => {
     const next = { ...prev }
     delete next[key]
     return next
@@ -279,8 +391,14 @@ export function setup(ctx: PanelContext): () => void {
   })
   ctx.subscriptions.push(sub)
   void refresh()
+  void pollActive()
+  void checkForUpdate(true)
   return () => {
     disposed = true
+    if (activeTimer) {
+      clearTimeout(activeTimer)
+      activeTimer = null
+    }
     if (refreshTimer) {
       clearTimeout(refreshTimer)
       refreshTimer = null
@@ -309,11 +427,21 @@ function ChatCard({
   const confirm = read(pendingConfirm)
   const isConfirming = confirm?.key === chat.key
   const disabled = Boolean(closingMode)
+  const isActive = read(activeKey) === chat.key
+  const isLater = bucket === 'followup' && chat.bucket === 'waiting'
 
   return (
-    <Box border={meta.tone} background="card" radius="md" padding="sm" direction="column" gap="xs">
+    <Box
+      border={isActive ? 'success' : 'neutral'}
+      background={isActive ? 'muted' : 'card'}
+      radius="md"
+      padding="sm"
+      direction="column"
+      gap="xs"
+    >
       <Row justify="between" align="center" gap="xs">
         <Row gap="xs" align="center" wrap>
+          {isActive ? <Badge tone="success">You're here</Badge> : null}
           {showRepo ? (
             <Badge tone="neutral">{chat.repo}</Badge>
           ) : (
@@ -378,6 +506,28 @@ function ChatCard({
           {busyOpen ? '...' : 'Open'}
         </Button>
         <Row gap="xs" align="center">
+          {bucket === 'waiting' ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={disabled}
+              tooltip="Move to Follow-up for later (returns to Waiting on new activity)"
+              onPress={() => markChatLater(chat)}
+            >
+              Later
+            </Button>
+          ) : null}
+          {isLater ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={disabled}
+              tooltip="Move back to Waiting"
+              onPress={() => returnToWaiting(chat.key)}
+            >
+              Now
+            </Button>
+          ) : null}
           {bucket === 'done' ? (
             userDone ? (
               <Button
@@ -483,13 +633,18 @@ export default function Panel() {
   const query = read(searchQuery).trim().toLowerCase()
   const proj = read(projectFilter)
   const doneMap = read(markedDone)
+  const laterMap = read(markedLater)
+  const newVersion = read(updateVersion)
+  const isUpdating = read(updating)
   const msg = read(banner)
 
   const allChats = (data?.chats ?? []).map((chat) => ({
     chat,
-    bucket: effectiveBucket(chat, doneMap),
+    bucket: effectiveBucket(chat, doneMap, laterMap),
     userDone: isUserMarkedDone(chat, doneMap)
   }))
+
+  const openNow = allChats.find((item) => item.chat.key === read(activeKey))?.chat
 
   const counts: Record<ChatBucket, number> = { waiting: 0, followup: 0, working: 0, done: 0 }
   for (const item of allChats) counts[item.bucket]++
@@ -543,10 +698,32 @@ export default function Panel() {
             {data?.botSynced ? 'Bot synced' : 'Live'}
           </Badge>
         </Row>
-        <Button icon="refresh" size="xs" variant="ghost" disabled={isLoading} onPress={() => refresh(false)}>
+        <Button
+          icon="refresh"
+          size="xs"
+          variant="ghost"
+          disabled={isLoading}
+          onPress={() => {
+            void refresh(false)
+            void pollActive()
+            void checkForUpdate(true)
+          }}
+        >
           Refresh
         </Button>
       </Row>
+
+      {newVersion ? (
+        <Button size="xs" variant="solid" tone="accent" disabled={isUpdating} onPress={() => installUpdate()}>
+          {isUpdating ? 'Updating...' : `Update to ${newVersion}`}
+        </Button>
+      ) : null}
+
+      {openNow ? (
+        <Box border="success" background="muted" radius="sm" paddingX="sm" paddingY="xs">
+          <Text size="xs" weight="semibold">{`Open now: ${bidi(openNow.title)}`}</Text>
+        </Box>
+      ) : null}
 
       {/* Clickable Status Filter Bar (All + 4 statuses) */}
       <Row gap="xs" wrap>
@@ -605,8 +782,16 @@ export default function Panel() {
           <Row justify="between" align="center" gap="xs">
             <Text size="xs" tone={msg.tone === 'neutral' ? undefined : msg.tone}>{msg.text}</Text>
             <Row gap="xs" align="center">
-              {msg.undoKey ? (
-                <Button size="xs" variant="ghost" onPress={() => reopenChat(msg.undoKey!)}>
+              {msg.undo ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onPress={() => {
+                    const { key, from } = msg.undo!
+                    if (from === 'later') returnToWaiting(key)
+                    else reopenChat(key)
+                  }}
+                >
                   Undo
                 </Button>
               ) : null}
@@ -716,7 +901,14 @@ export default function Panel() {
       {/* Technical diagnostics */}
       {data ? (
         <Collapsible title="Diagnostics">
-          <CodeView code={data.diagnostics.join('\n')} wrap />
+          <CodeView
+            code={[
+              ...data.diagnostics,
+              `active chat: ${read(activeDetail)}`,
+              `update: ${read(updateDetail)}`
+            ].join('\n')}
+            wrap
+          />
         </Collapsible>
       ) : null}
     </Stack>

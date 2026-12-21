@@ -9,8 +9,11 @@ A clean, unified sidebar deck for all your **Orca** chats and scheduled automati
   - **Scheduled:** All Orca scheduled automations across your hosts, showing latest run status (`Needs review`, `Auto-fixed`, `Succeeded`, `Scheduled`), next run time, and **Open last run**.
 - **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.
 - **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
-- **Four clear actions per chat:**
+- **See where you are:** The chat open in Orca is the only card with a colored border and a `You're here` badge, and its title stays pinned at the top as `Open now`.
+- **One-click update:** An `Update to x.y.z` button appears when a new version is published. Chat Deck reads its public manifest on GitHub to check, and sends nothing about you or your chats.
+- **Clear actions per chat:**
   - **Open:** Jump straight to the project and chat tab.
+  - **Later / Now:** Move a `Waiting` chat to `Follow-up` for when you have time, and back again (also returns to `Waiting` if new activity needs you).
   - **Done / Reopen:** Park a chat in the collapsed `Done` section without closing its tab (automatically reappears if new activity arrives).
   - **Close:** Sends your configurable handoff prompt, waits for the turn to finish cleanly (`orca agent wait`), and closes the tab once saved.
   - **Cancel (`×`):** Sends a cancellation notice and closes the tab.

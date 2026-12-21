@@ -66,6 +66,12 @@ export type DeckSnapshot = {
 
 export type ActionResult = { ok: boolean; detail: string }
 
+/** Chat tab currently shown in the desktop window; `key` matches `DeckChat.key`, null when no chat is shown. */
+export type ActiveChat = { key: string | null; detail: string }
+
+/** `latest` is set only when a newer version can be installed. */
+export type UpdateInfo = { latest: string | null; detail: string }
+
 export type JobUpdateEvent = {
   key: string
   mode: 'close' | 'cancel'
@@ -78,6 +84,9 @@ export type JobUpdateEvent = {
 declare module 'orca' {
   interface PluginRequests {
     'deck.scan': { input: Record<string, never>; output: DeckSnapshot }
+    'deck.active': { input: Record<string, never>; output: ActiveChat }
+    'deck.checkUpdate': { input: Record<string, never>; output: UpdateInfo }
+    'deck.update': { input: Record<string, never>; output: ActionResult }
     'deck.open': { input: { env: string; sessionId: string; worktreeId: string }; output: ActionResult }
     'deck.openRun': {
       input: { env: string; worktreeId: string; paneKey?: string | null; sessionId?: string | null }

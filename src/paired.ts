@@ -3,6 +3,7 @@
 // until Orca ships official plugin navigation/close APIs (stablyai/orca PR #63525).
 // Parts adapted from orca-nagne-custom, MIT License, Copyright (c) 2026 nagne.
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -11,12 +12,13 @@ import {
   isHiddenProject,
   buildAutomations,
   mergeChats,
+  needsPerson,
   parseHiddenProjects,
   type BotStatusFile,
   type RawAgent,
   type RawAutomation
 } from './classify'
-import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings } from './protocol'
+import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings, ProjectMetaMap } from './protocol'
 
 const STRUCTURED_CAPS = [
   'agent-session.structured.v1',
@@ -115,7 +117,7 @@ function isAutomationRun(agent: RawAgent): boolean {
 }
 
 // Cache full last assistant replies per chat + updatedAt so `agent read` runs only once per new message.
-const fullMessageCache = new Map<string, { updatedAt: number; text: string }>()
+const fullMessageCache = new Map<string, { updatedAt: number; text: string; question?: string }>()
 
 async function enrichFullMessages(
   liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
@@ -132,14 +134,16 @@ async function enrichFullMessages(
   for (const { env, agent } of liveChats) {
     if (!agent.orcaSessionId) continue
     if (agent.state === 'working' || agent.state === 'running') continue
-    if (botSessions.has(agent.orcaSessionId)) continue
+    const asking = needsPerson(agent)
+    if (botSessions.has(agent.orcaSessionId) && !asking) continue
     if (isHiddenProject(projectOf(agent), hidden)) continue
 
-    const cacheKey = `${env}:${agent.orcaSessionId}`
+    const cacheKey = `${env}:${agent.orcaSessionId}${asking ? ':asking' : ''}`
     const stamp = typeof agent.updatedAt === 'number' ? agent.updatedAt : 0
     const cached = fullMessageCache.get(cacheKey)
     if (cached && cached.updatedAt === stamp) {
       if (cached.text) agent.lastAssistantMessage = cached.text
+      agent.question = cached.question
       continue
     }
     toFetch.push({ env, agent, cacheKey, stamp })
@@ -159,7 +163,7 @@ async function enrichFullMessages(
       slice.map(async ({ env, agent, cacheKey, stamp }) => {
         try {
           const res = await run(['agent', 'read', agent.orcaSessionId!, '--limit', '6', ...envArgs(env)], 12000)
-          const entries: Array<{ kind?: string; role?: string; text?: string }> = res?.entries ?? []
+          const entries: Array<{ kind?: string; role?: string; text?: string; pending?: boolean }> = res?.entries ?? []
           let fullText = ''
           for (let j = entries.length - 1; j >= 0; j--) {
             const e = entries[j]
@@ -168,7 +172,9 @@ async function enrichFullMessages(
               break
             }
           }
-          fullMessageCache.set(cacheKey, { updatedAt: stamp, text: fullText })
+          const question = entries.findLast((e) => e?.kind === 'question' && e.pending && e.text?.trim())?.text
+          agent.question = question
+          fullMessageCache.set(cacheKey, { updatedAt: stamp, text: fullText, question })
           if (fullText) {
             agent.lastAssistantMessage = fullText
             fetched++
@@ -186,6 +192,116 @@ const settle = async <T>(p: Promise<T>): Promise<PromiseSettledResult<T>> => (aw
 
 const BOT_LIST_MS = 5 * 60 * 1000
 const botNamesCache = new Map<string, { at: number; names: Set<string> }>()
+
+const PROJECT_META_MS = 10 * 60 * 1000
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif|svg\+xml);base64,/i
+// Orca refuses a panel answer over 1 MiB, and one answer carries one icon.
+const MAX_ICON_URI_CHARS = 1000 * 1024
+const DEFAULT_ORCA_BADGE = '#737373'
+/** `data` holds the pictures themselves; the panel gets ids and asks for each picture on its own. */
+let projectMetaCache: { at: number; key: string; data: ProjectMetaMap; complete: boolean } | null = null
+
+export function normalizeProjectKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+type RawRepo = {
+  displayName?: string
+  badgeColor?: string
+  hiddenAt?: number | null
+  repoIcon?: { type?: string; src?: string } | null
+}
+
+async function listHosts(
+  settings: DeckSettings,
+  run: Run,
+  diagnostics?: string[]
+): Promise<{ hosts: Array<{ id: string; name: string }>; complete: boolean }> {
+  const hosts: Array<{ id: string; name: string }> = []
+  let complete = true
+  if (settings.includeLocal) {
+    hosts.push({ id: 'local', name: 'Local' })
+  }
+  try {
+    const listed = await run(['environment', 'list'])
+    const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
+    for (const e of paired) {
+      hosts.push({ id: e.id, name: e.name ?? e.id })
+    }
+    diagnostics?.push(`hosts: ${hosts.map((h) => h.name).join(', ') || 'none'}`)
+  } catch (e) {
+    complete = false
+    diagnostics?.push(`environment list FAILED: ${(e as Error).message}`)
+  }
+  return { hosts, complete }
+}
+
+const iconId = (src: string): string => createHash('sha1').update(src).digest('hex').slice(0, 16)
+const withIconIds = (data: ProjectMetaMap): ProjectMetaMap =>
+  Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v.icon ? { ...v, icon: iconId(v.icon) } : v]))
+
+/** The picture behind an id from the last `scanProjectMeta`. */
+export const projectIcon = (key: string): string | null =>
+  projectMetaCache && Object.hasOwn(projectMetaCache.data, key) ? (projectMetaCache.data[key]?.icon ?? null) : null
+
+/** Reads project badge colors and uploaded icons from Orca, cached separately from the 5s chat scan. */
+export async function scanProjectMeta(
+  settings: DeckSettings,
+  force = false,
+  run: Run = runCli
+): Promise<ProjectMetaMap> {
+  const cacheKey = `${settings.includeLocal ? '1' : '0'}:${settings.hiddenProjects}`
+  const known = projectMetaCache?.key === cacheKey ? projectMetaCache : null
+  if (!force && known?.complete && Date.now() - known.at < PROJECT_META_MS) return withIconIds(known.data)
+
+  const listed = await listHosts(settings, run)
+  let complete = listed.complete
+  const hidden = parseHiddenProjects(settings.hiddenProjects)
+  const visibleMap: ProjectMetaMap = {}
+  const hiddenMap: ProjectMetaMap = {}
+
+  await Promise.all(
+    listed.hosts.map(async (host) => {
+      const res = await settle(run(['repo', 'list', ...envArgs(host.id)], 15000))
+      if (res.status !== 'fulfilled') {
+        complete = false
+        return
+      }
+      const repos: RawRepo[] = Array.isArray(res.value?.repos)
+        ? res.value.repos
+        : Array.isArray(res.value)
+          ? res.value
+          : []
+      for (const r of repos) {
+        const rawName = typeof r?.displayName === 'string' ? r.displayName : ''
+        const key = normalizeProjectKey(rawName)
+        if (!key || isHiddenProject(rawName, hidden)) continue
+
+        const target = r.hiddenAt ? hiddenMap : visibleMap
+        const entry = { ...(target[key] ?? {}) }
+        const color = typeof r.badgeColor === 'string' ? r.badgeColor.trim() : ''
+        if (!entry.color && HEX_COLOR_RE.test(color) && color.toLowerCase() !== DEFAULT_ORCA_BADGE) {
+          entry.color = color
+        }
+        const iconSrc = r.repoIcon?.type === 'image' && typeof r.repoIcon.src === 'string' ? r.repoIcon.src : ''
+        if (!entry.icon && iconSrc.length <= MAX_ICON_URI_CHARS && DATA_IMAGE_RE.test(iconSrc)) {
+          entry.icon = iconSrc
+        }
+        if (entry.color || entry.icon) target[key] = entry
+      }
+    })
+  )
+
+  // Visible repos take precedence over archived/hidden entries with the same display name.
+  // While a host is out of reach, its projects keep the last known look, and the next request asks again.
+  const data: ProjectMetaMap = { ...(complete ? {} : known?.data), ...hiddenMap }
+  for (const [k, v] of Object.entries(visibleMap)) {
+    data[k] = { ...data[k], ...v }
+  }
+  projectMetaCache = { at: Date.now(), key: cacheKey, data, complete }
+  return withIconIds(data)
+}
 
 /** Names of the bots on one host. Older Orca versions have no `bot list`; their chats just show without the bot icon. */
 async function botNames(env: string, run: Run, diagnostics: string[]): Promise<Set<string>> {
@@ -218,21 +334,7 @@ export async function scanDeck(
     `cli=${cliPath()}`
   ]
 
-  const hosts: Array<{ id: string; name: string }> = []
-  if (settings.includeLocal) {
-    hosts.push({ id: 'local', name: 'Local' })
-  }
-
-  try {
-    const listed = await run(['environment', 'list'])
-    const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
-    for (const e of paired) {
-      hosts.push({ id: e.id, name: e.name ?? e.id })
-    }
-    diagnostics.push(`hosts: ${hosts.map((h) => h.name).join(', ') || 'none'}`)
-  } catch (e) {
-    diagnostics.push(`environment list FAILED: ${(e as Error).message}`)
-  }
+  const { hosts } = await listHosts(settings, run, diagnostics)
 
   const liveChats: Array<{ env: string; envName: string; agent: RawAgent }> = []
   const autoRunsByEnv = new Map<string, RawAgent[]>()

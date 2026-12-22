@@ -1,4 +1,4 @@
-// Keeps the user's Done / Later marks outside Orca's plugin storage, which Orca deletes when the plugin is removed.
+// Keeps the user's Done / Later / Waiting marks outside Orca's plugin storage, which Orca deletes when the plugin is removed.
 // A copy goes next to the bot status file (when set) so a follow-up bot can respect the marks. Holds chat IDs only.
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -20,8 +20,8 @@ function toMap(value: unknown): Record<string, number> {
 /** Null when nothing was saved yet or the file cannot be read. */
 export async function loadMarks(path: string = backupPath()): Promise<Marks | null> {
   try {
-    const raw = JSON.parse(await readFile(path, 'utf8')) as { done?: unknown; later?: unknown }
-    return { done: toMap(raw.done), later: toMap(raw.later) }
+    const raw = JSON.parse(await readFile(path, 'utf8')) as { done?: unknown; later?: unknown; waiting?: unknown }
+    return { done: toMap(raw.done), later: toMap(raw.later), waiting: toMap(raw.waiting) }
   } catch {
     return null
   }

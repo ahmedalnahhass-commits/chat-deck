@@ -17,6 +17,8 @@ export type RawAgent = {
   lastAssistantMessage?: string
   updatedAt?: number
   isBot?: boolean
+  /** The question card the chat is showing right now, when it has one. */
+  question?: string
 }
 
 export type RawAutomation = {
@@ -134,12 +136,19 @@ function extractBestSnippet(msg: string, isWaiting: boolean): string {
   return cleanSnippet(msg, 145)
 }
 
+/** Orca's own word that the agent stopped for a person: a question card or an approval. */
+export const needsPerson = (agent: RawAgent): boolean => agent.state === 'waiting' || agent.state === 'blocked'
+
 export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent: boolean; summary: string } {
   const msg = (agent.lastAssistantMessage ?? '').trim()
   const urgent = URGENT_SIGNALS.some((re) => re.test(msg))
 
   if (agent.state === 'working' || agent.state === 'running') {
     return { bucket: 'working', urgent, summary: cleanSnippet(msg, 145) }
+  }
+
+  if (needsPerson(agent)) {
+    return { bucket: 'waiting', urgent, summary: cleanSnippet(agent.question || msg, 160) }
   }
 
   // Only explicit handoff-saved / ready-to-close chats are auto-classified as Done.
@@ -220,8 +229,10 @@ export function mergeChats(
     const botBucket = normalizeBucket(botRow?.bucket)
     const isWorkingLive = agent.state === 'working' || agent.state === 'running'
 
-    const bucket: ChatBucket = isWorkingLive ? 'working' : (botBucket ?? live.bucket)
-    const botAsk = botRow?.ask ?? ''
+    // An open question beats the bot file, which was written from an older message.
+    const asking = needsPerson(agent)
+    const bucket: ChatBucket = isWorkingLive || asking ? live.bucket : (botBucket ?? live.bucket)
+    const botAsk = asking ? '' : (botRow?.ask ?? '')
     const summary = botAsk ? cleanSnippet(botAsk, 160) : live.summary
     const due = botRow?.due ?? null
     const urgent =

@@ -56,6 +56,17 @@ export type ClosingJob = {
   stage: 'sending' | 'waiting' | 'closing'
 }
 
+/**
+ * Orca's badge color for a project, keyed by normalized project name. `icon` only identifies the uploaded picture:
+ * Orca refuses panel answers over 1 MiB, so each picture is asked for on its own with `deck.projectIcon`.
+ */
+export type ProjectMeta = {
+  color?: string
+  icon?: string
+}
+
+export type ProjectMetaMap = Record<string, ProjectMeta>
+
 export type DeckSnapshot = {
   chats: DeckChat[]
   automations: DeckAutomation[]
@@ -73,7 +84,8 @@ export type ActionResult = { ok: boolean; detail: string }
 export type ActiveChat = { key: string | null; detail: string }
 
 /** Chat key -> the chat's `updatedAt` when the user marked it. */
-export type Marks = { done: Record<string, number>; later: Record<string, number> }
+/** Each map holds chat keys and when they were marked. `waiting` is absent in files saved before 1.2.4. */
+export type Marks = { done: Record<string, number>; later: Record<string, number>; waiting?: Record<string, number> }
 
 /** `latest` is set only when a newer version can be installed. */
 export type UpdateInfo = { latest: string | null; detail: string }
@@ -92,6 +104,9 @@ declare module 'orca' {
     'deck.scan': { input: Record<string, never>; output: DeckSnapshot }
     /** The last scan of this worker, null before the first one. */
     'deck.last': { input: Record<string, never>; output: DeckSnapshot | null }
+    'deck.projectMeta': { input: { force?: boolean }; output: ProjectMetaMap }
+    /** One project's picture as a data URI, null when it has none. */
+    'deck.projectIcon': { input: { key: string }; output: string | null }
     'deck.active': { input: Record<string, never>; output: ActiveChat }
     'deck.loadMarks': { input: Record<string, never>; output: Marks | null }
     'deck.saveMarks': { input: Marks; output: ActionResult }

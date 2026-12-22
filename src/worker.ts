@@ -1,7 +1,7 @@
 // Chat Deck trusted-worker: scans local/paired Orca hosts, opens chats, and runs safe handoff-close jobs.
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
-import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, scanDeck } from './paired'
+import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, projectIcon, scanDeck, scanProjectMeta } from './paired'
 import { loadMarks, saveMarks } from './marks'
 import type { ClosingJob, DeckSettings, DeckSnapshot } from './protocol'
 import { checkUpdate, runUpdate } from './update'
@@ -76,6 +76,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('deck.last', async () => last && { ...last, closingJobs: [...closingJobs.values()] })
+
+  // A failure reaches the panel as an error, so it keeps the colors it already shows.
+  orca.panels.handle('deck.projectMeta', async (input) => scanProjectMeta(await readSettings(orca), Boolean(input?.force)))
+  orca.panels.handle('deck.projectIcon', async ({ key }) => projectIcon(key))
 
   orca.panels.handle('deck.active', async () => {
     try {

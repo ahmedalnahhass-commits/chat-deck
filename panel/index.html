@@ -9,8 +9,10 @@
 <style>
 :root{--bg:var(--orca-background,#0f1218);--s1:var(--orca-card,#161a23);--tx:var(--orca-foreground,#e9ecf3);--mu:var(--orca-muted-foreground,#929bad);
  --line:var(--orca-border,#272d3b);--s2:color-mix(in srgb,var(--tx) 6%,var(--s1));--btn:var(--orca-primary,#e9ecf3);--btn-tx:var(--orca-primary-foreground,#0f1218);--ring:var(--orca-ring,#7aa7ff);
- --waiting:#f2b544;--followup:#8fa8ff;--working:#3ddba4;--done:#8a93a6;--bad:#f07178;--here:#38bdf8;--here-tx:#062a3d;color-scheme:dark}
-:root.light{--waiting:#9a6200;--followup:#3f5bd0;--working:#0a7a55;--done:#667085;--bad:#c22f3a;--here:#0369a1;--here-tx:#fff;color-scheme:light}
+ --waiting:#f2b544;--followup:#8fa8ff;--working:#3ddba4;--done:#8a93a6;--bad:#f07178;--here:#fff;--here-tx:#14171f;
+ --p-bg:10%;--p-bd:26%;--p-tx:#fff;--p-mix:46%;--glow:25%;color-scheme:dark}
+:root.light{--waiting:#9a6200;--followup:#3f5bd0;--working:#0a7a55;--done:#667085;--bad:#c22f3a;--here:#30343d;--here-tx:#fff;
+ --p-bg:8%;--p-bd:24%;--p-tx:#000;--p-mix:46%;--glow:17%;color-scheme:light}
 *{box-sizing:border-box}
 /* Room for the scrollbar stays reserved: its appearing must not count as a resize and cut a flight short. */
 html{scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -43,8 +45,6 @@ button:disabled{opacity:.5;cursor:default}
 .card.need{background:var(--waiting)}.card.bad{background:var(--bad)}.card.work{background:var(--line)}
 .card.work::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:var(--d,760px);height:var(--d,760px);margin:calc(var(--d,760px)/-2);background:conic-gradient(var(--line) 0 60%,var(--working) 90%,var(--line))}
 /* A "You're here" frame marks the project holding the open chat, or a folded Status section; an open section frames just the chat. */
-.card.mine{background:var(--here)}.card.work.mine{background:color-mix(in srgb,var(--here) 45%,var(--line))}
-.card.work.mine::before{--trail:color-mix(in srgb,var(--here) 45%,var(--line));background:conic-gradient(var(--trail) 0 60%,var(--here) 90%,var(--trail))}
 .cin{background:var(--s1);border-radius:12.5px;overflow:hidden}
 .ph{display:grid;grid-template-columns:36px 1fr auto;gap:11px;width:100%;align-items:center;padding:10px 12px}
 .ph>*,.row>*{min-width:0}.ph:hover,.row:hover{background:var(--s2)}
@@ -54,15 +54,22 @@ button:disabled{opacity:.5;cursor:default}
 .now{display:block;color:var(--mu);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;text-align:left}
 .end{display:flex;gap:7px;align-items:center;flex:none}
 .chat{position:relative;border-top:1px solid var(--line)}
-.row{display:grid;grid-template-columns:10px 1fr auto;gap:10px;width:100%;padding:10px 12px;align-items:center}
+.row{display:grid;grid-template-columns:10px 1fr auto;gap:10px;width:100%;padding:10px 12px;align-items:start}
 .auto .row{grid-template-columns:22px 1fr auto}
+.row .end{margin-top:2px}.row .typing{margin-top:5px}
 .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;unicode-bidi:plaintext;text-align:left}
 .is-open>.row .t{white-space:normal;overflow-wrap:anywhere}.s-done>.row .t{color:var(--mu);font-weight:400}
 .bot{width:16px;height:16px;vertical-align:-3px;margin-right:6px;color:var(--c,var(--tx))}.ring .bot{display:block;width:18px;height:18px;margin:0;color:var(--tx)}.idle .ring .bot{width:14px;height:14px}
 /* Small tiles have no room for the badge text: a dot, beside the frame, says the same. */
 .idle .here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
-.repo{display:block;font-size:11px;color:var(--mu);overflow-wrap:anywhere}
-.dot{position:relative;width:9px;height:9px;border-radius:50%;background:var(--c)}.s-done>.row .dot{background:none;border:1.5px solid var(--c)}
+.meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;min-width:0;max-width:100%}
+.is-open>.row .meta:not(:has(.repo)){display:none}
+.repo{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-width:0;padding:1.5px 7px 1.5px 6px;border-radius:5px;font-size:10.5px;font-weight:700;letter-spacing:.02em;line-height:1.35;background:color-mix(in srgb,var(--pc) var(--p-bg),transparent);border:1px solid color-mix(in srgb,var(--pc) var(--p-bd),transparent);color:color-mix(in srgb,var(--pc) var(--p-mix),var(--p-tx))}
+.repo.has-ic{padding-left:3px}
+.repo-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.repo-ic{width:15px;height:15px;border-radius:3.5px;object-fit:cover;flex:none}
+.repo-dot{width:5px;height:5px;border-radius:1.5px;background:currentColor;flex:none;opacity:.85}
+.dot{position:relative;width:9px;height:9px;border-radius:50%;background:var(--c);margin-top:5.5px}.s-done>.row .dot{background:none;border:1.5px solid var(--c)}
 .s-working>.row .dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--c);opacity:0}
 .chat.s-working::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:32%;transform:translateX(-101%);background:linear-gradient(90deg,transparent,var(--working),transparent)}
 .auto .chat::after,.auto .dot::after{display:none}
@@ -72,9 +79,12 @@ button:disabled{opacity:.5;cursor:default}
 .sum{unicode-bidi:plaintext;text-align:start;color:var(--mu);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
 .ago{color:var(--mu);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .here{font-size:11px;font-weight:600;color:var(--here-tx);background:var(--here);border-radius:4px;padding:0 5px;white-space:nowrap}
-/* The chat open in Orca: a pill in the gutter under the dot, or an edge bar and a label when the row is closed or the panel is narrow. */
-.hl{color:var(--here);font-weight:600;white-space:nowrap}.is-open>.row .hl{display:none}
-.chat.me:not(.is-open)::before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:4px;background:var(--here);pointer-events:none}
+/* The chat open in Orca: a soft light from above, with a pill in the gutter under the dot, or a label when the row is closed or the panel is narrow. */
+.hl{color:var(--here);font-size:11px;font-weight:600;white-space:nowrap}.is-open>.row .hl{display:none}
+.chat.me,.mine>.cin:not(.is-open){position:relative;isolation:isolate}
+.chat.me::before,.mine>.cin:not(.is-open)::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,transparent 4%,var(--here) 50%,transparent 96%) top/100% 1.5px no-repeat,radial-gradient(75% 100% at 50% 0,color-mix(in srgb,var(--here) var(--glow),transparent),transparent),color-mix(in srgb,var(--here) 5%,transparent);pointer-events:none}
+.me .repo{background:color-mix(in srgb,var(--pc) var(--p-bg),var(--s1))}
+.me .sum,.me .ago,.me.s-done>.row .t,.mine>.cin:not(.is-open) .now{color:color-mix(in srgb,var(--mu) 45%,var(--tx))}
 .me .body{position:relative;min-height:92px}
 .pill{position:absolute;left:7px;top:0;bottom:11px;width:19px;border-radius:6px;background:var(--here);color:var(--here-tx);writing-mode:vertical-rl;transform:rotate(180deg);display:grid;place-items:center;font-size:10.5px;line-height:1;font-weight:700;white-space:nowrap}
 .acts{display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center;margin-top:9px}
@@ -82,7 +92,7 @@ button:disabled{opacity:.5;cursor:default}
 .acts .open{background:var(--btn);color:var(--btn-tx);font-weight:600;padding:4px 12px;margin-right:auto}.acts .open:hover:enabled{background:var(--btn);filter:brightness(.92)}
 .acts .x{color:var(--bad)}.acts .danger{background:var(--bad);color:var(--bg)}
 .ask{margin-top:9px;font-size:12px}.ask p{margin:0}
-.cd{width:22px;height:22px;border-radius:50%;position:relative;background:conic-gradient(var(--c) var(--p),var(--line) 0)}.cd::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--s1)}
+.cd{width:22px;height:22px;border-radius:50%;position:relative;margin-top:2px;background:conic-gradient(var(--c) var(--p),var(--line) 0)}.cd::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--s1)}
 .cd.off{background:none;border:1.5px dashed var(--mu)}.cd.off::after{display:none}
 .next{text-align:right;font-size:11px;line-height:1.35;color:var(--mu);font-variant-numeric:tabular-nums;white-space:nowrap}.next b{display:block;color:var(--tx);font-weight:600;font-size:12px}
 .pz{font-size:11px;color:var(--mu);border:1px solid var(--line);border-radius:4px;padding:0 5px}
@@ -100,13 +110,11 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
 .cin:not(.is-open)>.fold *{visibility:hidden!important}
 .ghost{position:absolute;z-index:5;pointer-events:none;overflow:hidden;border-radius:12px;background:var(--s2)}
 .ghost>*{position:absolute!important;left:0;right:0;top:0;margin:0!important}.ghost.fade{z-index:4;background:none}
-#deck .chat.framed::before{content:"";position:absolute;z-index:1;inset:4px;width:auto;border:1.5px solid var(--here);border-radius:9px;background:none;pointer-events:none}
-.framed .pill{left:4px;bottom:4px;width:21px;border-radius:6px 8px 0 6px}
 @container deck (max-width:265px){
  .counts{grid-template-columns:repeat(4,1fr)}.counts button{font-size:10px}.counts button:first-child{grid-column:1/-1;padding:3px}.counts button:first-child strong{display:inline;font-size:12px;margin-right:5px}
  .find select{width:70px}.tabs{gap:11px;font-size:12px}.body,.auto .body{padding-left:12px}
  .ph{gap:9px;padding:10px 9px}.idle .ph{padding-inline:9px}.row{gap:8px;padding:10px 9px}.here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
- .pill{display:none}.me .body{min-height:0}.is-open>.row .hl{display:inline}.chat.me.is-open::before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:4px;background:var(--here);pointer-events:none}
+ .pill{display:none}.me .body{min-height:0}.is-open>.row .hl{display:inline}.is-open>.row .meta:not(:has(.repo)){display:flex}
  .acts button{padding:4px 6px}.acts .open{padding:4px 10px}}
 @container deck (max-width:200px){.tabs{gap:8px;font-size:11px}.counts button{font-size:9px}.find{flex-wrap:wrap}.find select{width:100%}.live{display:none}}
 /* Motion: only transform and opacity loops, off with the setting or the system's reduced-motion preference. */
@@ -117,7 +125,9 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
  .motion .s-working>.row .dot::after{animation:ping 1.8s ease-out infinite}
  .motion .chat.s-working::after{animation:sweep 2.2s linear infinite}
  .motion .typing i{animation:hop 1.2s infinite}.motion .typing i:nth-child(2){animation-delay:.15s}.motion .typing i:nth-child(3){animation-delay:.3s}
+ .motion .chat.me::before,.motion .mine>.cin:not(.is-open)::before{animation:breathe 4s ease-in-out infinite}
  .motion .land{animation:land 1.1s ease-out}}
+@keyframes breathe{50%{opacity:.6}}
 @keyframes hop{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-3px)}}
 @keyframes ping{0%{transform:scale(1);opacity:.6}80%,100%{transform:scale(3);opacity:0}}
 @keyframes sweep{from{transform:translateX(-101%)}to{transform:translateX(320%)}}
@@ -144,6 +154,8 @@ const SHORT = { waiting: 'Waiting', followup: 'Follow-up', working: 'Working', d
 const SECTION = { working: 'Working now', waiting: 'Waiting for you', followup: 'Needs follow-up', done: 'Done' }
 const AUTO = { issue: 'Needs review', fixed: 'Auto-fixed', ok: 'Succeeded', scheduled: 'Scheduled' }
 const ORDER = ['working', 'waiting', 'followup', 'done']
+const PROJECT_PALETTE = ['#14b8a6', '#a78bfa', '#fb7185', '#38bdf8', '#f59e0b', '#84cc16', '#f472b6', '#60a5fa', '#fb923c', '#34d399']
+const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
 const $ = (id) => document.getElementById(id)
 const deck = $('deck')
@@ -152,15 +164,98 @@ const errText = (e) => String(e?.message ?? e)
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 // First-strong isolate: keeps Arabic titles in order inside English sentences.
 const bidi = (v) => (v ? `\u2068${v}\u2069` : '')
+const normProj = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 const state = {
   data: null, loading: false, tab: 'status', filter: null, query: '', proj: 'ALL',
   opening: null, closing: {}, confirm: null, banner: null, active: null,
-  marks: { done: {}, later: {} }, latest: null, updating: false,
+  marks: { done: {}, later: {}, waiting: {} }, latest: null, updating: false,
+  projectMeta: {},
   // What the user opened or closed by hand, dropped once the chat's status changes.
   rows: {}, projects: {}, shut: {}
 }
-const diag = { active: 'not checked yet', update: 'not checked yet', marks: 'not saved yet' }
+const diag = { active: 'not checked yet', update: 'not checked yet', marks: 'not saved yet', meta: 'not loaded yet' }
+
+// ---------- project badges & scaled icons ----------
+// Project key to { id, url }: the picture's id from the worker and its scaled copy.
+const projectIcons = new Map()
+
+function projectColor(repo) {
+  const key = normProj(repo)
+  const raw = state.projectMeta[key]?.color
+  if (raw && HEX_COLOR.test(raw)) return raw
+  let h = 2166136261
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
+  return PROJECT_PALETTE[(h >>> 0) % PROJECT_PALETTE.length]
+}
+
+/** Scales a picture to badge size once. Null when it cannot be shown, and the badge keeps its dot. */
+async function shrinkIcon(dataUri) {
+  try {
+    const img = new Image()
+    img.src = dataUri
+    await img.decode()
+    const size = 32
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = size
+    const w = img.naturalWidth || size
+    const h = img.naturalHeight || size
+    const s = Math.max(size / w, size / h)
+    cv.getContext('2d').drawImage(img, (size - w * s) / 2, (size - h * s) / 2, w * s, h * s)
+    const blob = await new Promise((done) => cv.toBlob(done, 'image/png'))
+    const url = URL.createObjectURL(blob)
+    // Decoded before use, so a card's flying copy never flickers.
+    const warm = new Image()
+    warm.src = url
+    try { await warm.decode() } catch { URL.revokeObjectURL(url); return null }
+    return url
+  } catch { return null }
+}
+
+let metaBusy = false
+let metaAgain = false
+async function loadProjectMeta(force) {
+  if (metaBusy) { metaAgain ||= force; return }
+  metaBusy = true
+  try {
+    const meta = await orca.plugin.request('deck.projectMeta', { force: Boolean(force) }, { timeoutMs: 25000 })
+    state.projectMeta = meta
+    const old = []
+    for (const [k, v] of projectIcons) if (!meta[k]?.icon) { old.push(v.url); projectIcons.delete(k) }
+    render()
+    const want = Object.entries(meta).filter(([k, v]) => v.icon && projectIcons.get(k)?.id !== v.icon)
+    const total = Object.values(meta).filter((v) => v.icon).length
+    // One picture per request (Orca caps an answer at 1 MiB), a few at a time.
+    const next = async () => {
+      for (let e = want.shift(); e; e = want.shift()) {
+        const [key, { icon: id }] = e
+        const src = await orca.plugin.request('deck.projectIcon', { key }, { timeoutMs: 15000 }).catch(() => null)
+        const url = src && await shrinkIcon(src)
+        if (!url) continue
+        if (projectIcons.has(key)) old.push(projectIcons.get(key).url)
+        projectIcons.set(key, { id, url })
+      }
+    }
+    await Promise.all([next(), next(), next(), next()])
+    diag.meta = `${Object.keys(meta).length} projects (${projectIcons.size} of ${total} icons)`
+    render()
+    old.forEach((url) => URL.revokeObjectURL(url))
+  } catch (e) {
+    diag.meta = `FAILED: ${errText(e)}`
+    render()
+  } finally {
+    metaBusy = false
+    if (metaAgain) { metaAgain = false; void loadProjectMeta(true) }
+  }
+}
+
+function repoBadge(repo, isBot) {
+  if (isBot) return '<span class="repo" style="--pc:var(--followup)"><i class="repo-dot" aria-hidden="true"></i><span class="repo-t">Bot</span></span>'
+  const key = normProj(repo)
+  const color = projectColor(repo)
+  const ic = projectIcons.get(key)?.url
+  return `<span class="repo${ic ? ' has-ic' : ''}" style="--pc:${color}">${ic ? `<img class="repo-ic" src="${ic}" alt="" aria-hidden="true">` : '<i class="repo-dot" aria-hidden="true"></i>'}<span class="repo-t">${esc(repo)}</span></span>`
+}
 
 // ---------- status rules ----------
 const isRunning = (c) => c.state === 'working' || c.state === 'running'
@@ -170,6 +265,7 @@ function bucketOf(c) {
   if (isRunning(c)) return 'working'
   if (userDone(c)) return 'done'
   if (c.bucket === 'waiting' && markHolds(c, state.marks.later[c.key])) return 'followup'
+  if (c.bucket === 'followup' && markHolds(c, state.marks.waiting[c.key])) return 'waiting'
   return c.bucket
 }
 
@@ -211,7 +307,7 @@ function actions({ c, b }) {
   const busy = state.opening === c.key
   return `<div class="acts"><button class="open" data-a="open" ${id} ${!c.hasTab || closing || busy ? 'disabled' : ''}>${busy ? '...' : 'Open'}</button>${
     b === 'waiting' ? btn('later', 'Later', 'Move to Follow-up for later (returns to Waiting on new activity)') : ''}${
-    b === 'followup' && c.bucket === 'waiting' ? btn('now', 'Now', 'Move back to Waiting') : ''}${
+    b === 'followup' ? btn('now', '↑ Waiting', 'Move to Waiting for you (until new activity)') : ''}${
     b === 'done' ? (userDone(c) ? btn('reopen', 'Reopen', 'Move back to active chats') : '') : btn('done', 'Done', 'Move to Done without closing the tab (reappears on new activity)')}${
     c.hasTab ? btn('close', 'Close', 'Run handoff prompt, wait until saved, then close tab') + `<button class="x" data-a="cancel" ${id} ${off} aria-label="Cancel task and close tab" title="Cancel task and close tab">✕</button>` : ''}</div>`
 }
@@ -227,10 +323,9 @@ function chatRow(item, showRepo) {
   const o = rowOpen(item)
   const closing = state.closing[c.key]
   const me = c.key === state.active
-  const sub = (showRepo ? (c.isBot ? 'Bot' : esc(c.repo)) : '') + (me ? `<span class="hl">${showRepo ? ' · ' : ''}You're here</span>` : '')
+  const meta = (showRepo ? repoBadge(c.repo, c.isBot) : '') + (me ? '<span class="hl">You\'re here</span>' : '')
   const when = b === 'working' ? typing : `<span class="ago" ${c.updatedAt ? `title="${esc(new Date(c.updatedAt).toLocaleString())}"` : ''}>${c.updatedAt ? rel(c.updatedAt) : 'Memory'}</span>`
-  return `<div class="chat s-${b} ${me ? (showRepo ? 'me framed' : 'me') : ''} ${o ? 'is-open' : ''}" data-r="${esc(c.key)}"><button class="row" data-row="${esc(c.key)}" aria-expanded="${o}"><span class="dot"></span><span><span class="t">${c.isBot ? botIcon : ''}${esc(c.title)}</span>${
-    sub ? `<span class="repo">${sub}</span>` : ''}</span><span class="end">${when}</span></button>
+  return `<div class="chat s-${b} ${me ? 'me' : ''} ${o ? 'is-open' : ''}" data-r="${esc(c.key)}"><button class="row" data-row="${esc(c.key)}" aria-expanded="${o}"><span class="dot"></span><span>${meta ? `<span class="meta">${meta}</span>` : ''}<span class="t">${c.isBot ? botIcon : ''}${esc(c.title)}</span></span><span class="end">${when}</span></button>
 <div class="fold"><div><div class="body">${me ? '<span class="pill">You\'re here</span>' : ''}<div class="tags"><span class="st">${SHORT[b]}</span>${c.urgent && b !== 'done' ? '<span class="urg">Urgent</span>' : ''}${c.hasTab ? '' : '<span class="tag">Memory</span>'}${
     closing ? `<span class="tag">${closing === 'close' ? 'Saving handoff...' : 'Cancelling...'}</span>` : ''}</div>${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}${actions(item)}</div></div></div></div>`
 }
@@ -259,7 +354,7 @@ function autoRow(a) {
   const o = m && m.b === a.status ? m.o : a.status === 'issue'
   const span = (a.nextRunAt ?? 0) - (a.lastRunAt ?? 0)
   const pct = a.lastRunAt && a.nextRunAt && span > 0 ? Math.round(Math.min(1, Math.max(0, (Date.now() - a.lastRunAt) / span)) * 100) : 0
-  return `<div class="chat s-${esc(a.status)} ${o ? 'is-open' : ''}" data-r="${esc(a.key)}"><button class="row" data-row="${esc(a.key)}" aria-expanded="${o}"><span class="cd ${a.enabled ? '' : 'off'}" style="--p:${pct}%"></span><span><span class="t">${esc(a.name)}</span><span class="repo">${esc(a.repo)}</span></span>${
+  return `<div class="chat s-${esc(a.status)} ${o ? 'is-open' : ''}" data-r="${esc(a.key)}"><button class="row" data-row="${esc(a.key)}" aria-expanded="${o}"><span class="cd ${a.enabled ? '' : 'off'}" style="--p:${pct}%"></span><span><span class="meta">${repoBadge(a.repo, false)}</span><span class="t">${esc(a.name)}</span></span>${
     !a.enabled ? '<span class="pz">Paused</span>' : a.nextRunAt ? `<span class="next">Next<b>${rel(a.nextRunAt)}</b></span>` : '<span></span>'}</button>
 <div class="fold"><div><div class="body"><div class="tags"><span class="st">${AUTO[a.status]}</span><span class="ago">${a.lastRunAt ? `Last run ${rel(a.lastRunAt)}${rel(a.lastRunAt) === 'now' ? '' : ' ago'}` : 'Not run yet'}</span></div>${a.summary ? `<div class="sum">${esc(a.summary)}</div>` : ''}
 <div class="acts">${a.runWorktreeId ? `<button class="open" data-run="${esc(a.key)}" ${state.opening === a.key ? 'disabled' : ''}>${state.opening === a.key ? '...' : 'Open last run'}</button>` : '<span class="ago">No run tab</span>'}</div></div></div></div></div>`
@@ -646,7 +741,7 @@ function render() {
   $('refresh').disabled = state.loading
   put(list, state.data ? views[state.tab](items) : `<div class="empty" data-k="empty">${state.loading ? 'Loading chats and automations...' : 'Press Refresh to load your chats.'}</div>`)
   layTiles(tilesBefore)
-  $('diag').textContent = [...(state.data?.diagnostics ?? []), `active chat: ${diag.active}`, `update: ${diag.update}`, `marks: ${diag.marks}`].join('\n')
+  $('diag').textContent = [...(state.data?.diagnostics ?? []), `active chat: ${diag.active}`, `update: ${diag.update}`, `marks: ${diag.marks}`, `project meta: ${diag.meta}`].join('\n')
 
   const work = new Set(list.querySelectorAll('.card.work'))
   for (const e of sized) if (!work.has(e)) sizer.unobserve(e)
@@ -692,9 +787,9 @@ const numbers = (v) => Object.fromEntries(Object.entries(v && typeof v === 'obje
 async function loadMarks() {
   try {
     const saved = await orca.plugin.request('deck.loadMarks', {}, { timeoutMs: 15000 })
-    if (saved) { state.marks = { done: numbers(saved.done), later: numbers(saved.later) }; diag.marks = 'loaded'; return }
+    if (saved) { state.marks = { done: numbers(saved.done), later: numbers(saved.later), waiting: numbers(saved.waiting) }; diag.marks = 'loaded'; return }
     const old = async (key) => { const v = await orca.storage.get(key); return numbers(v?.value ?? v) }
-    state.marks = { done: await old('marked-done'), later: await old('marked-later') }
+    state.marks = { done: await old('marked-done'), later: await old('marked-later'), waiting: {} }
     if (Object.keys(state.marks.done).length + Object.keys(state.marks.later).length) await saveMarks()
   } catch (e) { diag.marks = `load FAILED: ${errText(e)}` }
 }
@@ -822,16 +917,28 @@ async function closeChat(c, mode) {
   } catch (e) { failed(errText(e)) }
 }
 
-function mark(kind, c) {
-  state.marks[kind] = { ...state.marks[kind], [c.key]: c.updatedAt ?? Date.now() }
-  state.confirm = null
+const MARK_NAMES = { done: 'Done', later: 'Follow-up', waiting: 'Waiting' }
+function setMarks(key, at) {
+  for (const kind of Object.keys(MARK_NAMES)) {
+    const { [key]: _, ...rest } = state.marks[kind]
+    state.marks[kind] = at[kind] === undefined ? rest : { ...rest, [key]: at[kind] }
+  }
   void saveMarks()
-  banner({ tone: 'neutral', text: `Moved ${bidi(c.title)} to ${kind === 'done' ? 'Done' : 'Follow-up'}.`, undo: { kind, key: c.key } }, 6000)
 }
-function unmark(kind, key) {
-  const { [key]: _, ...rest } = state.marks[kind]
-  state.marks[kind] = rest
-  void saveMarks()
+function mark(kind, c) {
+  const was = Object.fromEntries(Object.keys(MARK_NAMES).map((k) => [k, state.marks[k][c.key]]))
+  // Later and Waiting replace each other; Done stays apart, so Reopen brings the chat back where it was.
+  const now = kind === 'done' ? { ...was } : { done: was.done }
+  setMarks(c.key, { ...now, [kind]: c.updatedAt ?? Date.now() })
+  state.confirm = null
+  banner({ tone: 'neutral', text: `Moved ${bidi(c.title)} to ${MARK_NAMES[kind]}.`, undo: { key: c.key, was } }, 6000)
+}
+function undoMark({ key, was }) {
+  setMarks(key, was)
+  banner(null)
+}
+function reopen(c) {
+  setMarks(c.key, { later: state.marks.later[c.key], waiting: state.marks.waiting[c.key] })
   banner(null)
 }
 
@@ -841,9 +948,9 @@ const chatActions = {
     if (c.hasTab && c.sessionId) void open(c.key, 'deck.open', { env: c.env, sessionId: c.sessionId, worktreeId: c.worktreeId }, bidi(c.title), () => { activeHoldUntil = Date.now() + 1500; state.active = c.key })
   },
   later: (c) => mark('later', c),
-  now: (c) => unmark('later', c.key),
+  now: (c) => mark('waiting', c),
   done: (c) => mark('done', c),
-  reopen: (c) => unmark('done', c.key),
+  reopen,
   close: (c) => { state.confirm = { key: c.key, mode: 'close' }; render() },
   cancel: (c) => { state.confirm = { key: c.key, mode: 'cancel' }; render() },
   back: () => { state.confirm = null; render() },
@@ -862,14 +969,14 @@ deck.addEventListener('click', (ev) => {
     if (c) chatActions[d.a](c)
     return
   }
-  if (el.id === 'refresh') { void refresh(false); void pollActive(); void checkUpdate(true); return }
+  if (el.id === 'refresh') { void refresh(false); void loadProjectMeta(true); void pollActive(); void checkUpdate(true); return }
   if (d.update) return void installUpdate()
   if (d.run) {
     const a = state.data?.automations.find((x) => x.key === d.run)
     if (a?.runWorktreeId) void open(a.key, 'deck.openRun', { env: a.env, worktreeId: a.runWorktreeId, paneKey: a.runPaneKey, sessionId: a.runSessionId }, 'run')
     return
   }
-  if (d.undo) return state.banner?.undo && unmark(state.banner.undo.kind, state.banner.undo.key)
+  if (d.undo) return state.banner?.undo && undoMark(state.banner.undo)
   if (d.dismiss) return banner(null)
   const opened = el.getAttribute('aria-expanded') !== 'true'
   if (d.tab) setTab(d.tab)
@@ -911,6 +1018,7 @@ async function start() {
   if (last) state.data = last
   render()
   void refresh(true)
+  void loadProjectMeta(false)
   void pollActive()
 }
 void start()

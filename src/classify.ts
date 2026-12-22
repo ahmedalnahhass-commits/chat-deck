@@ -17,6 +17,8 @@ export type RawAgent = {
   lastAssistantMessage?: string
   updatedAt?: number
   isBot?: boolean
+  /** Who sent the last meaningful message, when read from the session transcript. */
+  lastRole?: 'assistant' | 'user'
   /** The question card the chat is showing right now, when it has one. */
   question?: string
 }
@@ -41,6 +43,8 @@ export type BotStatusFile = {
     ask?: string | null
     due?: string | null
     since?: string | null
+    /** The chat's `updatedAt` this row was written from. */
+    updatedAt?: number | null
   }>
   projects?: Array<{
     name?: string
@@ -60,7 +64,7 @@ const GENERIC_CLOSERS = [
   /إذا بدك قل[ّ]?ي/i,
   /خبرني إذا احتجت/i,
   /إذا احتجت شي/i,
-  /جاهز[,،]?\s*شو حابب نبل[ّ]?ش/i,
+  /جاهز[,،]?\s*(ب?شو\s*(حابب|بدك)\s*نبل[ّ]?ش|كيف\s*بقدر\s*ساعدك)?[?؟]?/i,
   /let me know if you need/i,
   /feel free to ask/i,
   /happy to help/i
@@ -76,18 +80,21 @@ const HANDOFF_DONE_SIGNALS = [
 
 const WAITING_SIGNALS = [
   /[?؟]/,
-  /\bانشر\b/,
+  /(?<![\u0600-\u06FF])انشر(?![\u0600-\u06FF])/,
+  /(?<![\u0600-\u06FF])(اكتب|قل[ّ]?ي|جاوب)\s*[*«"]/,
   /موافقتك/,
   /قرارك/,
   /ناطر[ةه]?\s*(كلمة|جواب|رد|موافق)/,
-  /رد\s*(بـ|ب\s*)?[\u0600-\u06FF*«"]/,
-  /شو\s*(رأيك|حابب|هو|التفسير)/,
-  /هل\s+/,
-  /تأكيد/,
-  /جر[ّ]?ب/,
-  /شوفها/,
-  /ابعتلي/,
-  /اختار/,
+  /بانتظار\s*(ردك|موافقتك|قرارك|تأكيدك|كلمة|إشارت)/,
+  /الضوء الأخضر/,
+  /(?<![\u0600-\u06FF])رد\s*(بـ|ب\s*)?[\u0600-\u06FF*«"]/,
+  /(?<![\u0600-\u06FF])شو\s*(رأيك|حابب|هو|التفسير)/,
+  /(?<![\u0600-\u06FF])هل\s+/,
+  /(?<![\u0600-\u06FF])تأكيدك(?![\u0600-\u06FF])/,
+  /(?<![\u0600-\u06FF])جر[ّ]?ب(ها|و|يها|هم)?(?![\u0600-\u06FF])/,
+  /(?<![\u0600-\u06FF])شوف(ها|و|هم)(?![\u0600-\u06FF])/,
+  /(?<![\u0600-\u06FF])ابعتلي(?![\u0600-\u06FF])/,
+  /(?<![\u0600-\u06FF])اختار(?![\u0600-\u06FF])/,
   /\b(approve|approval|confirm|publish|waiting for your|please choose|should i|would you like me to|let me know which|please test|take a look)\b/i
 ]
 
@@ -136,12 +143,26 @@ function extractBestSnippet(msg: string, isWaiting: boolean): string {
   return cleanSnippet(msg, 145)
 }
 
+/** The chat has a newer message than the one its bot row was written from. Files without `updatedAt` count as current. */
+export const botRowStale = (row: { updatedAt?: number | null } | undefined, agent: RawAgent): boolean =>
+  typeof row?.updatedAt === 'number' && typeof agent.updatedAt === 'number' && row.updatedAt < agent.updatedAt
+
 /** Orca's own word that the agent stopped for a person: a question card or an approval. */
 export const needsPerson = (agent: RawAgent): boolean => agent.state === 'waiting' || agent.state === 'blocked'
 
+/** Strip code blocks, inline code, and URLs before phrase/question checks so `?` in links or code never triggers Waiting. */
+function stripNoise(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+|file:\/\/\/\S+/g, ' ')
+}
+
 export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent: boolean; summary: string } {
   const msg = (agent.lastAssistantMessage ?? '').trim()
-  const urgent = URGENT_SIGNALS.some((re) => re.test(msg))
+  const cleanForSignals = stripNoise(msg)
+  const urgent = URGENT_SIGNALS.some((re) => re.test(cleanForSignals))
 
   if (agent.state === 'working' || agent.state === 'running') {
     return { bucket: 'working', urgent, summary: cleanSnippet(msg, 145) }
@@ -151,19 +172,25 @@ export function classifyLiveChat(agent: RawAgent): { bucket: ChatBucket; urgent:
     return { bucket: 'waiting', urgent, summary: cleanSnippet(agent.question || msg, 160) }
   }
 
-  // Only explicit handoff-saved / ready-to-close chats are auto-classified as Done.
-  if (HANDOFF_DONE_SIGNALS.some((re) => re.test(msg))) {
-    return { bucket: 'done', urgent: false, summary: cleanSnippet(msg, 145) }
+  // The user sent a newer message and the assistant has not replied yet (stopped/interrupted turn).
+  if (agent.lastRole === 'user') {
+    return { bucket: 'followup', urgent: false, summary: cleanSnippet(msg, 145) }
   }
 
   // Strip generic polite closers so they do not trigger false Waiting flags.
-  let meaningful = msg
+  let meaningful = cleanForSignals
   for (const re of GENERIC_CLOSERS) {
     meaningful = meaningful.replace(re, '')
   }
 
+  // Waiting checks run before Done so a message asking a question while mentioning closing another tab is never treated as Done.
   if (meaningful.trim() && WAITING_SIGNALS.some((re) => re.test(meaningful))) {
     return { bucket: 'waiting', urgent, summary: extractBestSnippet(meaningful, true) }
+  }
+
+  // Only explicit handoff-saved / ready-to-close chats are auto-classified as Done.
+  if (HANDOFF_DONE_SIGNALS.some((re) => re.test(cleanForSignals))) {
+    return { bucket: 'done', urgent: false, summary: cleanSnippet(msg, 145) }
   }
 
   // Every other open chat stays visible in Follow-up until the user marks it Done, Closes, or Cancels it.
@@ -229,16 +256,20 @@ export function mergeChats(
     const botBucket = normalizeBucket(botRow?.bucket)
     const isWorkingLive = agent.state === 'working' || agent.state === 'running'
 
-    // An open question beats the bot file, which was written from an older message.
-    const asking = needsPerson(agent)
-    const bucket: ChatBucket = isWorkingLive || asking ? live.bucket : (botBucket ?? live.bucket)
-    const botAsk = asking ? '' : (botRow?.ask ?? '')
+    // An active turn, open question, or newer message beats the bot file, which was written from an older message.
+    const stale = botRowStale(botRow, agent)
+    const useLive = isWorkingLive || needsPerson(agent) || stale
+    // When a bot status file is synced, let the bot confirm Done instead of regex-guessing Done on new or stale chats.
+    const liveBucket: ChatBucket = bot && live.bucket === 'done' ? 'followup' : live.bucket
+    const bucket: ChatBucket = useLive || !botBucket ? liveBucket : botBucket
+    const botAsk = useLive ? '' : (botRow?.ask ?? '')
     const summary = botAsk ? cleanSnippet(botAsk, 160) : live.summary
-    const due = botRow?.due ?? null
+    const due = useLive ? null : (botRow?.due ?? null)
     const urgent =
-      live.urgent ||
-      Boolean(due && URGENT_SIGNALS.some((re) => re.test(due))) ||
-      Boolean(botAsk && URGENT_SIGNALS.some((re) => re.test(botAsk)))
+      !useLive && botRow
+        ? Boolean(due && URGENT_SIGNALS.some((re) => re.test(due))) ||
+          Boolean(botAsk && URGENT_SIGNALS.some((re) => re.test(botAsk)))
+        : live.urgent
 
     rows.push({
       key: `${env}:${agent.orcaSessionId}`,
@@ -246,6 +277,7 @@ export function mergeChats(
       envName,
       sessionId: agent.orcaSessionId,
       worktreeId: agent.worktreeId ?? '',
+      worktree: agent.repo ? (agent.workspace ?? '').trim() : '',
       title: (agent.title || botRow?.title || 'Untitled chat').trim(),
       repo: (projectOf(agent) || botRow?.repo || 'Workspace').trim(),
       bucket,
@@ -254,7 +286,7 @@ export function mergeChats(
       due,
       state: agent.state ?? 'done',
       updatedAt: typeof agent.updatedAt === 'number' ? agent.updatedAt : null,
-      source: botRow ? 'bot' : 'live',
+      source: !useLive && botRow ? 'bot' : 'live',
       hasTab: true,
       isBot: Boolean(agent.isBot)
     })
@@ -271,6 +303,7 @@ export function mergeChats(
       envName: 'Memory',
       sessionId: null,
       worktreeId: '',
+      worktree: '',
       title: (item.title || 'Follow-up item').trim(),
       repo: (item.repo || 'Project memory').trim(),
       bucket,

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "chat-deck",
   "name": "Chat Deck",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Unified sidebar deck for all your Orca chats and scheduled automations across local and paired servers, with one-click jump, Done/Reopen, handoff-close, and cancel.",
   "author": {
     "name": "Ahmad Nahas",

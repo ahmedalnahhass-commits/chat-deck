@@ -7,6 +7,8 @@ export type DeckChat = {
   envName: string
   sessionId: string | null
   worktreeId: string
+  /** The worktree's name in Orca's sidebar, empty for chats outside a repo. */
+  worktree: string
   title: string
   repo: string
   bucket: ChatBucket

@@ -16,7 +16,7 @@
 - **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.
 - **One-click jump (`Open`):** Switches the desktop window directly to the chat's project and exact tab, including across paired remote Orca servers.
 - **See where you are:** The chat open in Orca is lit by a soft white light from above and carries a `You're here` pill beside its text. In Projects, a closed project holding that chat is lit the same way.
-- **Projects at a glance:** In Status and Scheduled, every row starts with its project's name in the project's own Orca color, with its uploaded icon.
+- **Projects and worktrees at a glance:** In Status and Scheduled, every row starts with its project's name in the project's own Orca color, with its uploaded icon. Repo chats also show their worktree name above the title (and search matches it too).
 - **Motion with a purpose:** Working chats pulse, and a chat glides to its new section when its status changes. Motion stops while the panel is hidden, follows your system's reduced-motion preference, and has its own switch in Settings.
 - **Fits any width:** The layout adapts to the panel's width, in dark and light themes.
 - **Bots stand out:** Chats of your Orca bots show a bot icon and the bot's own name.

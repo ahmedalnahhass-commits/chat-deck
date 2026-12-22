@@ -12,6 +12,7 @@ import {
   isHiddenProject,
   buildAutomations,
   mergeChats,
+  botRowStale,
   needsPerson,
   parseHiddenProjects,
   type BotStatusFile,
@@ -116,8 +117,14 @@ function isAutomationRun(agent: RawAgent): boolean {
   return ws.startsWith('auto-')
 }
 
+// Slash commands that are housekeeping, not a new user prompt waiting for an assistant reply.
+const IGNORED_USER_COMMANDS = new Set(['/compact', '/clear', '/help', '/status', '/cost'])
+
 // Cache full last assistant replies per chat + updatedAt so `agent read` runs only once per new message.
-const fullMessageCache = new Map<string, { updatedAt: number; text: string; question?: string }>()
+const fullMessageCache = new Map<
+  string,
+  { updatedAt: number; text: string; question?: string; lastRole?: 'assistant' | 'user' }
+>()
 
 async function enrichFullMessages(
   liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
@@ -126,16 +133,15 @@ async function enrichFullMessages(
   run: Run,
   diagnostics: string[]
 ): Promise<void> {
-  const botSessions = new Set(
-    (bot?.conversations ?? []).map((c) => c.orcaSessionId).filter((id): id is string => Boolean(id))
-  )
+  const botRows = new Map((bot?.conversations ?? []).flatMap((c) => (c.orcaSessionId ? [[c.orcaSessionId, c] as const] : [])))
 
   const toFetch: Array<{ env: string; agent: RawAgent; cacheKey: string; stamp: number }> = []
   for (const { env, agent } of liveChats) {
     if (!agent.orcaSessionId) continue
     if (agent.state === 'working' || agent.state === 'running') continue
     const asking = needsPerson(agent)
-    if (botSessions.has(agent.orcaSessionId) && !asking) continue
+    const botRow = botRows.get(agent.orcaSessionId)
+    if (botRow && !asking && !botRowStale(botRow, agent)) continue
     if (isHiddenProject(projectOf(agent), hidden)) continue
 
     const cacheKey = `${env}:${agent.orcaSessionId}${asking ? ':asking' : ''}`
@@ -144,6 +150,7 @@ async function enrichFullMessages(
     if (cached && cached.updatedAt === stamp) {
       if (cached.text) agent.lastAssistantMessage = cached.text
       agent.question = cached.question
+      agent.lastRole = cached.lastRole
       continue
     }
     toFetch.push({ env, agent, cacheKey, stamp })
@@ -162,19 +169,29 @@ async function enrichFullMessages(
     await Promise.allSettled(
       slice.map(async ({ env, agent, cacheKey, stamp }) => {
         try {
-          const res = await run(['agent', 'read', agent.orcaSessionId!, '--limit', '6', ...envArgs(env)], 12000)
+          const res = await run(['agent', 'read', agent.orcaSessionId!, '--limit', '20', ...envArgs(env)], 12000)
           const entries: Array<{ kind?: string; role?: string; text?: string; pending?: boolean }> = res?.entries ?? []
           let fullText = ''
+          let lastRole: 'assistant' | 'user' | undefined
           for (let j = entries.length - 1; j >= 0; j--) {
             const e = entries[j]
-            if (e?.kind === 'message' && e.role === 'assistant' && typeof e.text === 'string' && e.text.trim()) {
-              fullText = e.text.trim()
-              break
+            if (e?.kind !== 'message' || typeof e.text !== 'string') continue
+            const txt = e.text.trim()
+            if (!txt) continue
+            if (e.role === 'user') {
+              const cmd = txt.split(/\s+/, 1)[0]?.toLowerCase() ?? ''
+              if (IGNORED_USER_COMMANDS.has(cmd)) continue
+              if (!lastRole) lastRole = 'user'
+            } else if (e.role === 'assistant') {
+              if (!lastRole) lastRole = 'assistant'
+              if (!fullText) fullText = txt
             }
+            if (lastRole && fullText) break
           }
           const question = entries.findLast((e) => e?.kind === 'question' && e.pending && e.text?.trim())?.text
           agent.question = question
-          fullMessageCache.set(cacheKey, { updatedAt: stamp, text: fullText, question })
+          agent.lastRole = lastRole
+          fullMessageCache.set(cacheKey, { updatedAt: stamp, text: fullText, question, lastRole })
           if (fullText) {
             agent.lastAssistantMessage = fullText
             fetched++

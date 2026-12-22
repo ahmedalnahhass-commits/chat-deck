@@ -253,7 +253,7 @@ async function loadProjectMeta(force) {
 }
 
 function repoBadge(repo, isBot) {
-  if (isBot) return '<span class="repo" style="--pc:var(--followup)"><i class="repo-dot" aria-hidden="true"></i><span class="repo-t">Bot</span></span>'
+  if (isBot) return '<span class="repo" style="--pc:var(--followup)"><i class="repo-dot" aria-hidden="true"></i><span class="repo-t">' + esc(repo) + '</span></span>'
   const key = normProj(repo)
   const color = projectColor(repo)
   const ic = projectIcons.get(key)?.url

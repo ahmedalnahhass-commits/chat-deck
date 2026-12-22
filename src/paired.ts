@@ -335,6 +335,56 @@ async function botNames(env: string, run: Run, diagnostics: string[]): Promise<S
   return names
 }
 
+const BOT_TITLES_MS = 60 * 1000
+const BOT_TITLES_RETRY_MS = 15 * 1000
+const botTitlesCache = new Map<string, { at: number; titles: Map<string, string> }>()
+
+/** `agent list` titles every bot chat with the bot's own name; `bot chats` has each chat's real title. */
+async function applyBotTitles(
+  liveChats: Array<{ env: string; agent: RawAgent }>,
+  hidden: readonly string[],
+  run: Run,
+  diagnostics: string[]
+): Promise<void> {
+  const groups = new Map<string, { env: string; name: string; agents: RawAgent[] }>()
+  for (const { env, agent } of liveChats) {
+    const name = agent.workspace
+    if (!agent.isBot || !name || isHiddenProject(name, hidden)) continue
+    if (agent.title?.trim() && agent.title.trim() !== name.trim()) continue
+    const key = `${env}:${name}`
+    const group = groups.get(key) ?? { env, name, agents: [] }
+    group.agents.push(agent)
+    groups.set(key, group)
+  }
+
+  const queue = [...groups]
+  const next = async (): Promise<void> => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      const [key, { env, name, agents }] = item
+      let cached = botTitlesCache.get(key)
+      // A chat without a known title is asked about sooner, since Orca names new chats after their first turn.
+      const maxAge = agents.every((a) => cached?.titles.has(a.orcaSessionId!)) ? BOT_TITLES_MS : BOT_TITLES_RETRY_MS
+      if (!cached || Date.now() - cached.at >= maxAge) {
+        let titles = cached?.titles ?? new Map<string, string>()
+        try {
+          const res = await run(['bot', 'chats', '--bot', name, ...envArgs(env)], 8000)
+          titles = new Map(
+            ((res?.chats ?? []) as Array<{ id?: string; title?: string }>).flatMap((c) =>
+              c.id && c.title?.trim() ? [[c.id, c.title.trim()] as const] : []
+            )
+          )
+        } catch (e) {
+          diagnostics.push(`bot chat titles skipped: ${(e as Error)?.message ?? e}`)
+        }
+        cached = { at: Date.now(), titles }
+        botTitlesCache.set(key, cached)
+      }
+      for (const a of agents) a.title = cached.titles.get(a.orcaSessionId!) ?? a.title
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, next))
+}
+
 export async function scanDeck(
   settings: DeckSettings,
   run: Run = runCli
@@ -402,7 +452,10 @@ export async function scanDeck(
 
   const bot = await readBotStatusFile(settings.statusFilePath, diagnostics)
   const hidden = parseHiddenProjects(settings.hiddenProjects)
-  await enrichFullMessages(liveChats, bot, hidden, run, diagnostics)
+  await Promise.all([
+    enrichFullMessages(liveChats, bot, hidden, run, diagnostics),
+    applyBotTitles(liveChats, hidden, run, diagnostics)
+  ])
   const chats = mergeChats(liveChats, bot, hidden)
   const automations = buildAutomations(rawAutos, autoRunsByEnv, bot, hidden)
 

@@ -10,7 +10,7 @@
 
 ## Features
 - **Three views:**
-  - **Status:** `Waiting` (needs your decision/approval, including any chat showing a question card), `Follow-up` (all other open chats), `Working` (actively running), and `Done` (only chats with a saved handoff or explicitly marked Done by you).
+  - **Status:** `Waiting` (needs your decision/approval, including any chat showing a question card, or a chat with activity in the last hour), `Follow-up` (all other open chats), `Working` (actively running), and `Done` (only chats with a saved handoff or explicitly marked Done by you).
   - **Projects:** One card per project, sorted by what is happening: running first, then waiting for you (opened for you), then follow-up, with finished projects as small tiles at the bottom.
   - **Scheduled:** All Orca scheduled automations across your hosts, showing latest run status (`Needs review`, `Auto-fixed`, `Succeeded`, `Scheduled`), next run time, and **Open last run**.
 - **No accidental auto-closing:** Open chats are never guessed as `Done` just because they are old. They stay in `Follow-up` until you mark them **Done**, run **Close**, or **Cancel** them.

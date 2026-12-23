@@ -147,6 +147,12 @@ function extractBestSnippet(msg: string, isWaiting: boolean): string {
 export const botRowStale = (row: { updatedAt?: number | null } | undefined, agent: RawAgent): boolean =>
   typeof row?.updatedAt === 'number' && typeof agent.updatedAt === 'number' && row.updatedAt < agent.updatedAt
 
+/** A chat with activity this recent is one the user is most likely still in the middle of. */
+export const ACTIVE_CHAT_MS = 60 * 60 * 1000
+
+const recentlyActive = (agent: RawAgent, now: number): boolean =>
+  typeof agent.updatedAt === 'number' && now - agent.updatedAt < ACTIVE_CHAT_MS
+
 /** Orca's own word that the agent stopped for a person: a question card or an approval. */
 export const needsPerson = (agent: RawAgent): boolean => agent.state === 'waiting' || agent.state === 'blocked'
 
@@ -230,7 +236,8 @@ export const projectOf = (agent: RawAgent): string | undefined => agent.repo || 
 export function mergeChats(
   liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
   bot: BotStatusFile | null,
-  hiddenProjects: readonly string[]
+  hiddenProjects: readonly string[],
+  now: number = Date.now()
 ): DeckChat[] {
   const botBySession = new Map<string, NonNullable<BotStatusFile['conversations']>[number]>()
   const memoryOnly: NonNullable<BotStatusFile['conversations']> = []
@@ -261,7 +268,11 @@ export function mergeChats(
     const useLive = isWorkingLive || needsPerson(agent) || stale
     // When a bot status file is synced, let the bot confirm Done instead of regex-guessing Done on new or stale chats.
     const liveBucket: ChatBucket = bot && live.bucket === 'done' ? 'followup' : live.bucket
-    const bucket: ChatBucket = useLive || !botBucket ? liveBucket : botBucket
+    const sorted: ChatBucket = useLive || !botBucket ? liveBucket : botBucket
+    // A reply without a question does not mean the user left: the chat moves to Follow-up only after it goes quiet.
+    // A saved handoff is on its way to Done, so it is not lifted while the bot file catches up.
+    const bucket: ChatBucket =
+      sorted === 'followup' && live.bucket !== 'done' && recentlyActive(agent, now) ? 'waiting' : sorted
     const botAsk = useLive ? '' : (botRow?.ask ?? '')
     const summary = botAsk ? cleanSnippet(botAsk, 160) : live.summary
     const due = useLive ? null : (botRow?.due ?? null)

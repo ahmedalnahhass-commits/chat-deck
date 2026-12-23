@@ -24,7 +24,7 @@ button:disabled{opacity:.5;cursor:default}
 #deck{position:relative;padding:12px;container:deck/inline-size}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:12px;white-space:nowrap}
 .top h1{font-size:15px;margin:0}
-.live{display:flex;align-items:center;gap:5px;color:var(--mu);font-size:11px}.live i{width:6px;height:6px;border-radius:50%;background:var(--working)}
+.live{display:flex;align-items:center;gap:5px;color:var(--mu);font-size:11px}.live i{width:6px;height:6px;border-radius:50%;background:var(--working)}.live.off i{background:var(--waiting)}
 .top button{margin-left:auto;color:var(--mu);font-size:12px;padding:3px 6px;border-radius:6px}.top button:hover:enabled{background:var(--s2);color:var(--tx)}
 .upd{display:block;width:100%;text-align:center;background:var(--btn);color:var(--btn-tx);font-weight:600;padding:6px;border-radius:8px;margin-bottom:10px}
 .counts{display:grid;grid-template-columns:.7fr repeat(4,1fr);background:var(--s1);border-radius:10px;padding:3px;margin-bottom:10px}
@@ -394,6 +394,7 @@ const views = {
       return box(`s:${b}`, o, frame(o ? [] : group, b === 'working' ? 'work' : b === 'waiting' ? 'need' : ''), sectionHead(b, b, SECTION[b], group.length, o, b === 'working'), group.map((i) => chatRow(i, true)).join(''))
     }).join('')
     if (html) return html
+    if (!items.length && !state.data.chats.length && state.data.offline?.length) return empty('Cannot reach your server', 'Your chats will come back once it answers.')
     return items.length ? empty('No active chats', 'Open the Done filter to see finished chats.') : empty('No matching chats', 'Try clearing your search or filters.')
   },
   projects(items) {
@@ -735,7 +736,11 @@ function render() {
   document.documentElement.classList.toggle('motion', motionOn())
   if (snap) deck.classList.add('snap')
 
-  put($('live'), state.data?.botSynced ? 'Bot synced' : 'Live')
+  const off = state.data?.offline ?? []
+  const offText = off.map((h) => `${h.name} is not answering. ${h.since ? `Showing its chats from ${new Date(h.since).toLocaleTimeString()}.` : 'Its chats will appear once it does.'}`).join(' ')
+  put($('live'), off.length ? 'Reconnecting' : state.data?.botSynced ? 'Bot synced' : 'Live')
+  $('live').parentElement.classList.toggle('off', off.length > 0)
+  $('live').parentElement.title = offText
   put($('update'), state.latest ? `<button class="upd" data-update="1" ${state.updating ? 'disabled' : ''}>${state.updating ? 'Updating...' : `Update to ${esc(state.latest)}`}</button>` : '')
   put($('counts'), `<button data-f="" aria-pressed="${!state.filter}"><strong>≡</strong>All</button>${['waiting', 'followup', 'working', 'done'].map((b) => `<button class="s-${b}" data-f="${b}" aria-pressed="${state.filter === b}"><strong>${count(all, b)}</strong>${SHORT[b]}</button>`).join('')}`)
   const repos = [...new Set([...all.map((i) => i.c.repo), ...(state.data?.automations ?? []).map((a) => a.repo)])].sort()

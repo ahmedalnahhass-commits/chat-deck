@@ -19,6 +19,7 @@
 - **Projects and worktrees at a glance:** In Status and Scheduled, every row starts with its project's name in the project's own Orca color, with its uploaded icon. Repo chats also show their worktree name above the title (and search matches it too).
 - **Motion with a purpose:** Working chats pulse, and a chat glides to its new section when its status changes. Motion stops while the panel is hidden, follows your system's reduced-motion preference, and has its own switch in Settings.
 - **Fits any width:** The layout adapts to the panel's width, in dark and light themes.
+- **Steady when a server drops:** If a paired server stops answering, its last known chats stay on screen and the header shows `Reconnecting` until it is back. Diagnostics keeps the recent read problems.
 - **Bots stand out:** Chats of your Orca bots show a bot icon, the bot's name on the badge, and each chat's own title.
 - **One-click update:** An `Update to x.y.z` button appears when a new version is published. Chat Deck reads its public version tags on GitHub to check, and sends nothing about you or your chats.
 - **Marks survive a reinstall:** `Done`, `Later` and `Waiting` marks are backed up in `.chat-deck/marks.json` in your home folder (chat IDs only), and copied next to the bot status file when one is set, so a follow-up bot can respect them.

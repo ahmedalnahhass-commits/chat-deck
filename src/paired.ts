@@ -19,7 +19,7 @@ import {
   type RawAgent,
   type RawAutomation
 } from './classify'
-import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings, ProjectMetaMap } from './protocol'
+import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings, OfflineHost, ProjectMetaMap } from './protocol'
 
 const STRUCTURED_CAPS = [
   'agent-session.structured.v1',
@@ -230,6 +230,9 @@ type RawRepo = {
   repoIcon?: { type?: string; src?: string } | null
 }
 
+/** Paired servers from the last good `environment list`, used while that call fails. */
+let knownPaired: Array<{ id: string; name: string }> | null = null
+
 async function listHosts(
   settings: DeckSettings,
   run: Run,
@@ -243,12 +246,12 @@ async function listHosts(
   try {
     const listed = await run(['environment', 'list'])
     const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
-    for (const e of paired) {
-      hosts.push({ id: e.id, name: e.name ?? e.id })
-    }
+    knownPaired = paired.map((e) => ({ id: e.id, name: e.name ?? e.id }))
+    hosts.push(...knownPaired)
     diagnostics?.push(`hosts: ${hosts.map((h) => h.name).join(', ') || 'none'}`)
   } catch (e) {
     complete = false
+    hosts.push(...(knownPaired ?? []))
     diagnostics?.push(`environment list FAILED: ${(e as Error).message}`)
   }
   return { hosts, complete }
@@ -385,6 +388,18 @@ async function applyBotTitles(
   await Promise.all(Array.from({ length: 6 }, next))
 }
 
+/** Last good answers per host, shown while the host cannot be read so its chats do not vanish for a refresh. */
+const lastAgents = new Map<string, { at: number; agents: RawAgent[] }>()
+const lastAutos = new Map<string, RawAutomation[]>()
+
+// Kept across scans, since a failed read is usually over before anyone opens Diagnostics.
+const MAX_EVENTS = 8
+const readEvents: string[] = []
+function noteEvent(text: string): void {
+  readEvents.unshift(`${new Date().toISOString()} ${text}`)
+  readEvents.length = Math.min(readEvents.length, MAX_EVENTS)
+}
+
 export async function scanDeck(
   settings: DeckSettings,
   run: Run = runCli
@@ -393,6 +408,7 @@ export async function scanDeck(
   automations: DeckAutomation[]
   botSynced: boolean
   botGeneratedAt: string | null
+  offline: OfflineHost[]
   diagnostics: string[]
 }> {
   const diagnostics: string[] = [
@@ -401,9 +417,16 @@ export async function scanDeck(
     `cli=${cliPath()}`
   ]
 
-  const { hosts } = await listHosts(settings, run, diagnostics)
+  const { hosts, complete } = await listHosts(settings, run, diagnostics)
+  const offline: OfflineHost[] = []
+  if (!complete) {
+    noteEvent(diagnostics.at(-1)!)
+    if (!knownPaired) offline.push({ name: 'Your server list', since: null })
+  }
 
   const liveChats: Array<{ env: string; envName: string; agent: RawAgent }> = []
+  // Chats kept from an earlier read already carry their full message and title, and their host would not answer.
+  const freshChats: typeof liveChats = []
   const autoRunsByEnv = new Map<string, RawAgent[]>()
   const rawAutos: Array<{ env: string; envName: string; auto: RawAutomation }> = []
 
@@ -415,8 +438,21 @@ export async function scanDeck(
         botNames(host.id, run, diagnostics)
       ])
 
+      const known = lastAgents.get(host.id)
+      const fresh = agentsRes.status === 'fulfilled'
       if (agentsRes.status === 'fulfilled') {
-        const agents: RawAgent[] = agentsRes.value?.agents ?? []
+        const listed: RawAgent[] = agentsRes.value?.agents ?? []
+        if (!listed.length && known?.agents.length) noteEvent(`${host.name}: chats went from ${known.agents.length} to 0`)
+        lastAgents.set(host.id, { at: Date.now(), agents: listed })
+      } else {
+        const failure = `${host.name} agent list FAILED: ${(agentsRes.reason as Error)?.message ?? agentsRes.reason}`
+        diagnostics.push(failure)
+        noteEvent(failure)
+        offline.push({ name: host.name, since: known?.at ?? null })
+      }
+
+      const agents = lastAgents.get(host.id)?.agents
+      if (agents) {
         const runs: RawAgent[] = []
         let chatCount = 0
         for (const a of agents) {
@@ -425,13 +461,13 @@ export async function scanDeck(
           } else if (a.kind === 'chat' && a.orcaSessionId) {
             chatCount++
             if (!a.repo && a.workspace && bots.has(a.workspace)) a.isBot = true
-            liveChats.push({ env: host.id, envName: host.name, agent: a })
+            const chat = { env: host.id, envName: host.name, agent: a }
+            liveChats.push(chat)
+            if (fresh) freshChats.push(chat)
           }
         }
         autoRunsByEnv.set(host.id, runs)
-        diagnostics.push(`${host.name}: ${chatCount} chats, ${runs.length} automation runs`)
-      } else {
-        diagnostics.push(`${host.name} agent list FAILED: ${(agentsRes.reason as Error)?.message ?? agentsRes.reason}`)
+        diagnostics.push(`${host.name}: ${chatCount} chats, ${runs.length} automation runs${fresh ? '' : ' (last good read)'}`)
       }
 
       if (autosRes.status === 'fulfilled') {
@@ -440,30 +476,31 @@ export async function scanDeck(
           : Array.isArray(autosRes.value)
             ? autosRes.value
             : []
-        for (const auto of list) {
-          rawAutos.push({ env: host.id, envName: host.name, auto })
-        }
+        lastAutos.set(host.id, list)
         diagnostics.push(`${host.name}: ${list.length} scheduled automations`)
       } else {
         diagnostics.push(`${host.name} automations list FAILED: ${(autosRes.reason as Error)?.message ?? autosRes.reason}`)
       }
+      for (const auto of lastAutos.get(host.id) ?? []) rawAutos.push({ env: host.id, envName: host.name, auto })
     })
   )
 
   const bot = await readBotStatusFile(settings.statusFilePath, diagnostics)
   const hidden = parseHiddenProjects(settings.hiddenProjects)
   await Promise.all([
-    enrichFullMessages(liveChats, bot, hidden, run, diagnostics),
-    applyBotTitles(liveChats, hidden, run, diagnostics)
+    enrichFullMessages(freshChats, bot, hidden, run, diagnostics),
+    applyBotTitles(freshChats, hidden, run, diagnostics)
   ])
   const chats = mergeChats(liveChats, bot, hidden)
   const automations = buildAutomations(rawAutos, autoRunsByEnv, bot, hidden)
+  if (readEvents.length) diagnostics.push('recent read problems:', ...readEvents.map((e) => `  ${e}`))
 
   return {
     chats,
     automations,
     botSynced: Boolean(bot),
     botGeneratedAt: bot?.generatedAt ?? null,
+    offline,
     diagnostics
   }
 }

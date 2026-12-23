@@ -69,7 +69,12 @@ export type ProjectMeta = {
 
 export type ProjectMetaMap = Record<string, ProjectMeta>
 
+/** A server the last scan could not read. `since` is its last good read, null when there was none. */
+export type OfflineHost = { name: string; since: number | null }
+
 export type DeckSnapshot = {
+  /** Chats of these servers come from their last good read. */
+  offline: OfflineHost[]
   chats: DeckChat[]
   automations: DeckAutomation[]
   botSynced: boolean

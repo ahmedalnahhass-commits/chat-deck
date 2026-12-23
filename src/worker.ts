@@ -1,6 +1,7 @@
 // Chat Deck trusted-worker: scans local/paired Orca hosts, opens chats, and runs safe handoff-close jobs.
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
+import { isHiddenProject, parseHiddenProjects } from './classify'
 import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, projectIcon, scanDeck, scanProjectMeta } from './paired'
 import { loadMarks, saveMarks } from './marks'
 import type { ClosingJob, DeckSettings, DeckSnapshot } from './protocol'
@@ -62,11 +63,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
       return last
     } catch (e) {
+      const hidden = parseHiddenProjects(settings.hiddenProjects)
       return {
-        chats: [],
-        automations: [],
-        botSynced: false,
-        botGeneratedAt: null,
+        // The last good scan stays on screen; projects hidden since then do not.
+        chats: (last?.chats ?? []).filter((c) => !isHiddenProject(c.repo, hidden)),
+        automations: (last?.automations ?? []).filter((a) => !isHiddenProject(a.repo, hidden)),
+        botSynced: last?.botSynced ?? false,
+        botGeneratedAt: last?.botGeneratedAt ?? null,
+        offline: last?.offline ?? [],
         closingJobs: [...closingJobs.values()],
         autoRefreshSeconds: settings.autoRefreshSeconds,
         motion: settings.motion,

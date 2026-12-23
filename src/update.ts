@@ -1,12 +1,20 @@
-// One-click self update. Compares the installed version with the published version tags, then runs Orca's own
-// `plugin update`. Never passes --approve: an update that asks for new access is left for the user to approve.
+// One-click self update for Git URL installs. Catalog installs are managed natively by Orca.
+// Compares the installed version with the published Git tags, then runs Orca's own `plugin update`.
+// Never passes --approve: an update that asks for new access is left for the user to approve.
 import { runCli, type Run } from './paired'
 import type { ActionResult, UpdateInfo } from './protocol'
 
-const PLUGIN_KEY = 'ahmedalnahhass-commits.chat-deck'
+export const PLUGIN_KEY = 'ahmedalnahhass-commits.chat-deck'
 const REFS_URL = 'https://github.com/ahmedalnahhass-commits/chat-deck.git/info/refs?service=git-upload-pack'
 
-type PluginRow = { pluginKey?: string; version?: string; isDev?: boolean }
+type PluginRow = {
+  pluginKey?: string
+  version?: string
+  isDev?: boolean
+  source?: string | { kind?: string }
+  catalog?: string | null
+  marketplace?: string | null
+}
 
 export function isNewer(latest: string, current: string): boolean {
   const parse = (v: string): number[] | null => {
@@ -31,6 +39,12 @@ export function latestTag(refs: string): string | null {
   return best
 }
 
+function isCatalogInstall(row: PluginRow): boolean {
+  if (row.catalog || row.marketplace) return true
+  const src = typeof row.source === 'string' ? row.source : row.source?.kind
+  return Boolean(src && /catalog|marketplace/i.test(src))
+}
+
 // The live ref listing is never cached, unlike raw files, and holds the same tags `plugin update` installs from.
 async function fetchLatestVersion(): Promise<string> {
   const res = await fetch(REFS_URL, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
@@ -49,6 +63,7 @@ export async function checkUpdate(
     const rows: PluginRow[] = Array.isArray(listed) ? listed : (listed?.plugins ?? [])
     const mine = rows.find((r) => r.pluginKey === PLUGIN_KEY)
     if (!mine?.version || mine.isDev) return { latest: null, detail: 'not a Git install, skipped' }
+    if (isCatalogInstall(mine)) return { latest: null, detail: `${mine.version} (managed by Orca catalog)` }
     const latest = await latestVersion()
     return isNewer(latest, mine.version)
       ? { latest, detail: `${mine.version} -> ${latest}` }

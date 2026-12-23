@@ -23,10 +23,21 @@ button:disabled{opacity:.5;cursor:default}
 /* Everything follows the panel's own width. */
 #deck{position:relative;padding:12px;container:deck/inline-size}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:12px;white-space:nowrap}
-.top h1{font-size:15px;margin:0}
+.top h1{font-size:15px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .live{display:flex;align-items:center;gap:5px;color:var(--mu);font-size:11px}.live i{width:6px;height:6px;border-radius:50%;background:var(--working)}.live.off i{background:var(--waiting)}
 .top button{margin-left:auto;color:var(--mu);font-size:12px;padding:3px 6px;border-radius:6px}.top button:hover:enabled{background:var(--s2);color:var(--tx)}
 .upd{display:block;width:100%;text-align:center;background:var(--btn);color:var(--btn-tx);font-weight:600;padding:6px;border-radius:8px;margin-bottom:10px}
+.hosts{margin-bottom:10px}
+.hosts-bar{display:flex;gap:3px;background:var(--s1);border-radius:10px;padding:3px}
+.hosts-bar button{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 6px;border-radius:8px;font-size:11.5px;color:var(--mu);overflow:hidden;white-space:nowrap}
+.hosts-bar button:hover{background:var(--s2);color:var(--tx)}.hosts-bar button[aria-pressed=true]{background:var(--line);color:var(--tx);font-weight:600}
+.hosts-bar button span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hd{width:6px;height:6px;border-radius:50%;flex:none;background:var(--working)}.hosts-bar button.off .hd{background:var(--waiting)}
+.hosts-sel{display:none;width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.hosts.many .hosts-bar{display:none}.hosts.many .hosts-sel{display:block}
+.host-warn{display:flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--waiting) 10%,var(--s1));border:1px solid color-mix(in srgb,var(--waiting) 32%,transparent);color:var(--tx);border-radius:8px;padding:6px 9px;margin-bottom:10px;font-size:11.5px;line-height:1.4}
+.host-warn i{width:6px;height:6px;border-radius:50%;background:var(--waiting);flex:none}
+.host-warn span{min-width:0;overflow-wrap:anywhere}
 .counts{display:grid;grid-template-columns:.7fr repeat(4,1fr);background:var(--s1);border-radius:10px;padding:3px;margin-bottom:10px}
 .counts button{padding:6px 2px 5px;text-align:center;font-size:11px;color:var(--mu);border-radius:8px;white-space:nowrap;min-width:0}
 .counts button:hover{background:var(--s2)}.counts button[aria-pressed=true]{background:var(--line);color:var(--tx)}
@@ -71,6 +82,10 @@ button:disabled{opacity:.5;cursor:default}
 .repo-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .repo-ic{width:15px;height:15px;border-radius:3.5px;object-fit:cover;flex:none}
 .repo-dot{width:5px;height:5px;border-radius:1.5px;background:currentColor;flex:none;opacity:.85}
+.host{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;padding:1.5px 6px;border-radius:5px;font-size:10px;font-weight:600;line-height:1.35;color:var(--mu);background:var(--s2);border:1px solid var(--line)}
+.host svg{width:10px;height:10px;flex:none;opacity:.85}
+.host-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ph .host{margin-left:6px;vertical-align:1px}
 .dot{position:relative;width:9px;height:9px;border-radius:50%;background:var(--c);margin-top:5.5px}.s-done>.row .dot{background:none;border:1.5px solid var(--c)}
 .s-working>.row .dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--c);opacity:0}
 .chat.s-working::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:32%;transform:translateX(-101%);background:linear-gradient(90deg,transparent,var(--working),transparent)}
@@ -86,7 +101,7 @@ button:disabled{opacity:.5;cursor:default}
 .chat.me,.mine>.cin:not(.is-open){position:relative;isolation:isolate}
 .chat.me::before,.mine>.cin:not(.is-open)::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,transparent 4%,var(--here) 50%,transparent 96%) top/100% 1.5px no-repeat,radial-gradient(75% 100% at 50% 0,color-mix(in srgb,var(--here) var(--glow),transparent),transparent),color-mix(in srgb,var(--here) 5%,transparent);pointer-events:none}
 .me .repo{background:color-mix(in srgb,var(--pc) var(--p-bg),var(--s1))}
-.me .sum,.me .ago,.me .wt,.me.s-done>.row .t,.mine>.cin:not(.is-open) .now{color:color-mix(in srgb,var(--mu) 45%,var(--tx))}
+.me .sum,.me .ago,.me .wt,.me .host,.me.s-done>.row .t,.mine>.cin:not(.is-open) .now{color:color-mix(in srgb,var(--mu) 45%,var(--tx))}
 .me .st{color:color-mix(in srgb,var(--c) 76%,var(--tx))}.me .urg{color:color-mix(in srgb,var(--bad) 55%,var(--tx))}
 .me .body{position:relative;min-height:92px}
 .pill{position:absolute;left:7px;top:0;bottom:11px;width:19px;border-radius:6px;background:var(--here);color:var(--here-tx);writing-mode:vertical-rl;transform:rotate(180deg);display:grid;place-items:center;font-size:10.5px;line-height:1;font-weight:700;white-space:nowrap}
@@ -114,6 +129,7 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
 .ghost{position:absolute;z-index:5;pointer-events:none;overflow:hidden;border-radius:12px;background:var(--s2)}
 .ghost>*{position:absolute!important;left:0!important;right:0!important;top:0!important;width:auto!important;margin:0!important}.ghost.fade{z-index:4;background:none}
 @container deck (max-width:265px){
+ .hosts-bar{display:none}.hosts-sel{display:block}
  .counts{grid-template-columns:repeat(4,1fr)}.counts button{font-size:10px}.counts button:first-child{grid-column:1/-1;padding:3px}.counts button:first-child strong{display:inline;font-size:12px;margin-right:5px}
  .find select{width:70px}.tabs{gap:11px;font-size:12px}.body,.auto .body{padding-left:12px}
  .ph{gap:9px;padding:10px 9px}.idle .ph{padding-inline:9px}.row{gap:8px;padding:10px 9px}.here{font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
@@ -142,6 +158,8 @@ details{margin-top:14px;color:var(--mu);font-size:12px}summary{cursor:pointer}pr
 <main id="deck">
  <div class="top"><h1>Chat Deck</h1><span class="live"><i></i><span id="live">Live</span></span><button id="refresh">↻ Refresh</button></div>
  <div id="update"></div>
+ <div id="hosts"></div>
+ <div id="hostwarn"></div>
  <div class="counts" id="counts"></div>
  <div class="find"><input id="q" type="search" aria-label="Search chats" placeholder="Search chats or projects..."><select id="proj" aria-label="Filter by project"></select></div>
  <div id="toast" role="status"></div>
@@ -170,7 +188,7 @@ const bidi = (v) => (v ? `\u2068${v}\u2069` : '')
 const normProj = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 const state = {
-  data: null, loading: false, tab: 'status', filter: null, query: '', proj: 'ALL',
+  data: null, loading: false, tab: 'status', host: 'ALL', filter: null, query: '', proj: 'ALL',
   opening: null, closing: {}, confirm: null, banner: null, active: null,
   marks: { done: {}, later: {}, waiting: {} }, latest: null, updating: false,
   projectMeta: {},
@@ -183,12 +201,19 @@ const diag = { active: 'not checked yet', update: 'not checked yet', marks: 'not
 // Project key to { id, url }: the picture's id from the worker and its scaled copy.
 const projectIcons = new Map()
 
-function projectColor(repo) {
-  const key = normProj(repo)
+function metaKeyFor(env, repo) {
+  const norm = normProj(repo)
+  const scoped = `${env}:${norm}`
+  return state.projectMeta[scoped] ? scoped : norm
+}
+
+function projectColor(env, repo) {
+  const key = metaKeyFor(env, repo)
   const raw = state.projectMeta[key]?.color
   if (raw && HEX_COLOR.test(raw)) return raw
+  const norm = normProj(repo)
   let h = 2166136261
-  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
+  for (let i = 0; i < norm.length; i++) h = Math.imul(h ^ norm.charCodeAt(i), 16777619)
   return PROJECT_PALETTE[(h >>> 0) % PROJECT_PALETTE.length]
 }
 
@@ -252,12 +277,18 @@ async function loadProjectMeta(force) {
   }
 }
 
-function repoBadge(repo, isBot) {
+function repoBadge(env, repo, isBot) {
   if (isBot) return '<span class="repo" style="--pc:var(--followup)"><i class="repo-dot" aria-hidden="true"></i><span class="repo-t">' + esc(repo) + '</span></span>'
-  const key = normProj(repo)
-  const color = projectColor(repo)
+  const key = metaKeyFor(env, repo)
+  const color = projectColor(env, repo)
   const ic = projectIcons.get(key)?.url
   return `<span class="repo${ic ? ' has-ic' : ''}" style="--pc:${color}">${ic ? `<img class="repo-ic" src="${ic}" alt="" aria-hidden="true">` : '<i class="repo-dot" aria-hidden="true"></i>'}<span class="repo-t">${esc(repo)}</span></span>`
+}
+
+const laptopIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 20h20"></path></svg>'
+const serverIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><rect x="3" y="13" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect></svg>'
+function hostBadge(env, envName) {
+  return `<span class="host">${env === 'local' ? laptopIcon : serverIcon}<span class="host-t">${esc(envName)}</span></span>`
 }
 
 // ---------- status rules ----------
@@ -303,9 +334,9 @@ function actions({ c, b }) {
   const off = closing ? 'disabled' : ''
   const id = `data-id="${esc(c.key)}"`
   if (state.confirm?.key === c.key) {
-    const cancel = state.confirm.mode === 'cancel'
-    return `<div class="ask"><p>${cancel ? 'Cancel this chat? Sends a cancel notice and closes its tab (no handoff).' : 'Close this chat? Runs your handoff prompt, waits until saved, then closes the tab.'}</p>
-<div class="acts"><button class="open ${cancel ? 'danger' : ''}" data-a="confirm" ${id}>${cancel ? 'Confirm cancel' : 'Save handoff &amp; close'}</button><button data-a="back" ${id}>Back</button></div></div>`
+    const working = b === 'working'
+    return `<div class="ask"><p>${working ? 'This chat is still working. Close its tab now?' : 'Close this chat tab now, or ask the agent to wrap up first?'}</p>
+<div class="acts"><button class="open ${working ? 'danger' : ''}" data-a="confirmClose" ${id}>Close tab</button>${working ? '' : `<button data-a="confirmWrap" ${id}>Wrap up &amp; close</button>`}<button data-a="back" ${id}>Back</button></div></div>`
   }
   const btn = (a, label, tip) => `<button data-a="${a}" ${id} ${off} title="${tip}">${label}</button>`
   const busy = state.opening === c.key
@@ -313,7 +344,7 @@ function actions({ c, b }) {
     b === 'waiting' ? btn('later', 'Later', 'Move to Follow-up for later (returns to Waiting on new activity)') : ''}${
     b === 'followup' ? btn('now', '↑ Waiting', 'Move to Waiting for you (until new activity)') : ''}${
     b === 'done' ? (userDone(c) ? btn('reopen', 'Reopen', 'Move back to active chats') : '') : btn('done', 'Done', 'Move to Done without closing the tab (reappears on new activity)')}${
-    c.hasTab ? btn('close', 'Close', 'Run handoff prompt, wait until saved, then close tab') + `<button class="x" data-a="cancel" ${id} ${off} aria-label="Cancel task and close tab" title="Cancel task and close tab">✕</button>` : ''}</div>`
+    c.hasTab ? btn('close', 'Close', 'Close chat tab (instant, or wrap up first)') : ''}</div>`
 }
 
 function rowOpen({ c, b }) {
@@ -327,30 +358,32 @@ function chatRow(item, showRepo) {
   const o = rowOpen(item)
   const closing = state.closing[c.key]
   const me = c.key === state.active
-  const meta = (showRepo ? repoBadge(c.repo, c.isBot) : '') + (me ? '<span class="hl">You\'re here</span>' : '')
-  const when = b === 'working' ? typing : `<span class="ago" ${c.updatedAt ? `title="${esc(new Date(c.updatedAt).toLocaleString())}"` : ''}>${c.updatedAt ? rel(c.updatedAt) : 'Memory'}</span>`
+  const meta = (showRepo ? repoBadge(c.env, c.repo, c.isBot) : '') + (showRepo && showHostBadge() ? hostBadge(c.env, c.envName) : '') + (me ? '<span class="hl">You\'re here</span>' : '')
+  const when = b === 'working' ? typing : `<span class="ago" ${c.updatedAt ? `title="${esc(new Date(c.updatedAt).toLocaleString())}"` : ''}>${c.updatedAt ? rel(c.updatedAt) : ''}</span>`
   return `<div class="chat s-${b} ${me ? 'me' : ''} ${o ? 'is-open' : ''}" data-r="${esc(c.key)}"><button class="row" data-row="${esc(c.key)}" aria-expanded="${o}"><span class="dot"></span><span>${meta ? `<span class="meta">${meta}</span>` : ''}${c.worktree ? `<span class="wt" title="${esc(c.worktree)}">${branchIcon}<span class="wt-t">${esc(c.worktree)}</span></span>` : ''}<span class="t">${c.isBot ? botIcon : ''}${esc(c.title)}</span></span><span class="end">${when}</span></button>
-<div class="fold"><div><div class="body">${me ? '<span class="pill">You\'re here</span>' : ''}<div class="tags"><span class="st">${SHORT[b]}</span>${c.urgent && b !== 'done' ? '<span class="urg">Urgent</span>' : ''}${c.hasTab ? '' : '<span class="tag">Memory</span>'}${
-    closing ? `<span class="tag">${closing === 'close' ? 'Saving handoff...' : 'Cancelling...'}</span>` : ''}</div>${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}${actions(item)}</div></div></div></div>`
+<div class="fold"><div><div class="body">${me ? '<span class="pill">You\'re here</span>' : ''}<div class="tags"><span class="st">${SHORT[b]}</span>${c.urgent && b !== 'done' ? '<span class="urg">Urgent</span>' : ''}${
+    closing ? `<span class="tag">${closing === 'wrapup' ? 'Wrapping up...' : 'Closing tab...'}</span>` : ''}</div>${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}${actions(item)}</div></div></div></div>`
 }
 
 const frame = (items, status) => status + (items.some((i) => i.c.key === state.active) ? ' mine' : '')
 const box = (key, open, cls, head, body) =>
   `<section class="card ${cls} ${open ? 'is-open' : ''}" data-k="${esc(key)}"><div class="cin ${open ? 'is-open' : ''}">${head}<div class="fold"><div>${body}</div></div></div></section>`
 
-function projectOpen(name, items) {
+function projectOpen(key, items) {
   if (items.some((i) => state.confirm?.key === i.c.key)) return true
-  const m = state.projects[name]
+  const m = state.projects[key]
   return m && m.sig === projSig(items) ? m.o : count(items, 'waiting') > 0
 }
 
-function projectCard([name, raw]) {
-  const items = [...raw].sort((x, y) => ORDER.indexOf(x.b) - ORDER.indexOf(y.b))
-  const o = projectOpen(name, items)
+function projectCard([key, group]) {
+  const { name, env, envName, dup } = group
+  const items = [...group.items].sort((x, y) => ORDER.indexOf(x.b) - ORDER.indexOf(y.b))
+  const o = projectOpen(key, items)
   const run = items.find((i) => i.b === 'working')
-  const head = `<button class="ph" data-proj="${esc(name)}" aria-expanded="${o}"><span class="ring" style="background:${ringCss(items)}"><span>${items.every((i) => i.c.isBot) ? botIcon : items.length}</span></span><span><span class="nm">${esc(name)}</span><span class="now">${run ? esc(run.c.title) : sumText(items)}</span></span><span class="end">${
+  const badge = (dup || showHostBadge()) ? hostBadge(env, envName) : ''
+  const head = `<button class="ph" data-proj="${esc(key)}" aria-expanded="${o}"><span class="ring" style="background:${ringCss(items)}"><span>${items.every((i) => i.c.isBot) ? botIcon : items.length}</span></span><span><span class="nm">${esc(name)}${badge}</span><span class="now">${run ? esc(run.c.title) : sumText(items)}</span></span><span class="end">${
     !o && items.some((i) => i.c.key === state.active) ? here : ''}${run ? typing : ''}</span></button>`
-  return box(`p:${name}`, o, frame(items, run ? 'work' : count(items, 'waiting') ? 'need' : ''), head, items.map((i) => chatRow(i, false)).join(''))
+  return box(`p:${key}`, o, frame(items, run ? 'work' : count(items, 'waiting') ? 'need' : ''), head, items.map((i) => chatRow(i, false)).join(''))
 }
 
 function autoRow(a) {
@@ -358,7 +391,7 @@ function autoRow(a) {
   const o = m && m.b === a.status ? m.o : a.status === 'issue'
   const span = (a.nextRunAt ?? 0) - (a.lastRunAt ?? 0)
   const pct = a.lastRunAt && a.nextRunAt && span > 0 ? Math.round(Math.min(1, Math.max(0, (Date.now() - a.lastRunAt) / span)) * 100) : 0
-  return `<div class="chat s-${esc(a.status)} ${o ? 'is-open' : ''}" data-r="${esc(a.key)}"><button class="row" data-row="${esc(a.key)}" aria-expanded="${o}"><span class="cd ${a.enabled ? '' : 'off'}" style="--p:${pct}%"></span><span><span class="meta">${repoBadge(a.repo, false)}</span><span class="t">${esc(a.name)}</span></span>${
+  return `<div class="chat s-${esc(a.status)} ${o ? 'is-open' : ''}" data-r="${esc(a.key)}"><button class="row" data-row="${esc(a.key)}" aria-expanded="${o}"><span class="cd ${a.enabled ? '' : 'off'}" style="--p:${pct}%"></span><span><span class="meta">${repoBadge(a.env, a.repo, false)}${showHostBadge() ? hostBadge(a.env, a.envName) : ''}</span><span class="t">${esc(a.name)}</span></span>${
     !a.enabled ? '<span class="pz">Paused</span>' : a.nextRunAt ? `<span class="next">Next<b>${rel(a.nextRunAt)}</b></span>` : '<span></span>'}</button>
 <div class="fold"><div><div class="body"><div class="tags"><span class="st">${AUTO[a.status]}</span><span class="ago">${a.lastRunAt ? `Last run ${rel(a.lastRunAt)}${rel(a.lastRunAt) === 'now' ? '' : ' ago'}` : 'Not run yet'}</span></div>${a.summary ? `<div class="sum">${esc(a.summary)}</div>` : ''}
 <div class="acts">${a.runWorktreeId ? `<button class="open" data-run="${esc(a.key)}" ${state.opening === a.key ? 'disabled' : ''}>${state.opening === a.key ? '...' : 'Open last run'}</button>` : '<span class="ago">No run tab</span>'}</div></div></div></div></div>`
@@ -368,24 +401,60 @@ const sectionHead = (cls, key, label, n, o, live) =>
   `<button class="ph s-${cls}" data-sec="${key}" aria-expanded="${o}"><span class="num">${n}</span><span class="nm">${label}</span>${live ? typing : '<span></span>'}</button>`
 
 // ---------- selection ----------
+let curHosts = []
+let curShowHost = false
+function hostsList() {
+  if (Array.isArray(state.data?.hosts)) return state.data.hosts
+  const map = new Map()
+  for (const c of state.data?.chats ?? []) if (c.env && !map.has(c.env)) map.set(c.env, { id: c.env, name: c.envName || c.env, kind: c.env === 'local' ? 'local' : 'remote', online: true, lastGoodAt: null })
+  for (const a of state.data?.automations ?? []) if (a.env && !map.has(a.env)) map.set(a.env, { id: a.env, name: a.envName || a.env, kind: a.env === 'local' ? 'local' : 'remote', online: true, lastGoodAt: null })
+  return [...map.values()]
+}
+const showHostBadge = () => curShowHost
+const visibleOffline = () => {
+  const off = state.data?.offline ?? []
+  return state.host === 'ALL' ? off : off.filter((h) => (h.id ? h.id === state.host : true))
+}
+const hostMatches = (env) => state.host === 'ALL' || env === state.host
 const matches = (query, ...parts) => !query || parts.join(' ').toLowerCase().includes(query)
-const allItems = () => (state.data?.chats ?? []).map((c) => ({ c, b: bucketOf(c) }))
+const allItems = () => (state.data?.chats ?? []).filter((c) => hostMatches(c.env)).map((c) => ({ c, b: bucketOf(c) }))
 const shownItems = (all) => {
   const query = state.query.trim().toLowerCase()
-  return all.filter(({ c, b }) => (!state.filter || b === state.filter) && (state.proj === 'ALL' || c.repo === state.proj) && matches(query, c.title, c.repo, c.worktree, c.summary))
+  return all.filter(({ c, b }) => (!state.filter || b === state.filter) && (state.proj === 'ALL' || c.repo === state.proj) && matches(query, c.title, c.repo, c.worktree, c.envName, c.summary))
 }
 const shownAutos = () => {
   const query = state.query.trim().toLowerCase()
-  return (state.data?.automations ?? []).filter((a) => (state.proj === 'ALL' || a.repo === state.proj) && matches(query, a.name, a.repo, a.summary))
+  return (state.data?.automations ?? []).filter((a) => hostMatches(a.env) && (state.proj === 'ALL' || a.repo === state.proj) && matches(query, a.name, a.repo, a.envName, a.summary))
 }
 function byProject(items) {
+  const envsByRepo = new Map()
+  for (const i of items) {
+    const s = envsByRepo.get(i.c.repo) ?? new Set()
+    s.add(i.c.env)
+    envsByRepo.set(i.c.repo, s)
+  }
   const map = new Map()
-  for (const i of items) map.set(i.c.repo, [...(map.get(i.c.repo) ?? []), i])
+  for (const i of items) {
+    const dup = (envsByRepo.get(i.c.repo)?.size ?? 0) > 1
+    const key = dup ? `${i.c.env}:${i.c.repo}` : i.c.repo
+    const g = map.get(key) ?? { key, name: i.c.repo, env: i.c.env, envName: i.c.envName, dup, items: [] }
+    g.items.push(i)
+    map.set(key, g)
+  }
   return map
+}
+function offlineEmpty(off) {
+  if (off.length === 1 && off[0].kind === 'local') {
+    return empty('Could not read local Orca chats', 'Open Diagnostics below to see why.')
+  }
+  if (off.length === 1) {
+    return empty(`Cannot reach ${esc(off[0].name)}`, 'Its chats will come back once it answers.')
+  }
+  return empty('Cannot reach your paired servers', 'Your chats will come back once they answer.')
 }
 
 const views = {
-  status(items) {
+  status(items, all) {
     // All covers active chats only; Done chats live behind their own filter.
     const html = (state.filter ? [state.filter] : ORDER.slice(0, 3)).map((b) => {
       const group = items.filter((i) => i.b === b)
@@ -394,14 +463,19 @@ const views = {
       return box(`s:${b}`, o, frame(o ? [] : group, b === 'working' ? 'work' : b === 'waiting' ? 'need' : ''), sectionHead(b, b, SECTION[b], group.length, o, b === 'working'), group.map((i) => chatRow(i, true)).join(''))
     }).join('')
     if (html) return html
-    if (!items.length && !state.data.chats.length && state.data.offline?.length) return empty('Cannot reach your server', 'Your chats will come back once it answers.')
+    const visOff = visibleOffline()
+    if (!items.length && !all.length && visOff.length) return offlineEmpty(visOff)
     return items.length ? empty('No active chats', 'Open the Done filter to see finished chats.') : empty('No matching chats', 'Try clearing your search or filters.')
   },
-  projects(items) {
-    const groups = [...byProject(items)].sort((x, y) => ORDER.indexOf(top1(x[1])) - ORDER.indexOf(top1(y[1])))
-    if (!groups.length) return empty('No matching projects', 'Try clearing your search or filters.')
-    const idle = groups.filter((g) => top1(g[1]) === 'done')
-    return groups.filter((g) => top1(g[1]) !== 'done').map(projectCard).join('') + (idle.length ? `<div class="idle" data-k="idle">${idle.map(projectCard).join('')}</div>` : '')
+  projects(items, all) {
+    const groups = [...byProject(items)].sort((x, y) => ORDER.indexOf(top1(x[1].items)) - ORDER.indexOf(top1(y[1].items)))
+    if (!groups.length) {
+      const visOff = visibleOffline()
+      if (!all.length && visOff.length) return offlineEmpty(visOff)
+      return empty('No matching projects', 'Try clearing your search or filters.')
+    }
+    const idle = groups.filter((g) => top1(g[1].items) === 'done')
+    return groups.filter((g) => top1(g[1].items) !== 'done').map(projectCard).join('') + (idle.length ? `<div class="idle" data-k="idle">${idle.map(projectCard).join('')}</div>` : '')
   },
   scheduled() {
     const autos = shownAutos()
@@ -475,8 +549,10 @@ const local = (e) => {
 /** The element standing for a chat in this view: its row in Status, its project card in Projects. */
 function actor(key) {
   if (state.tab === 'projects') {
-    const repo = state.data?.chats.find((c) => c.key === key)?.repo
-    return repo === undefined ? null : deck.querySelector(`#list [data-k="${CSS.escape(`p:${repo}`)}"]`)
+    const c = state.data?.chats.find((x) => x.key === key)
+    if (!c) return null
+    return deck.querySelector(`#list [data-k="${CSS.escape(`p:${c.env}:${c.repo}`)}"]`) ??
+      deck.querySelector(`#list [data-k="${CSS.escape(`p:${c.repo}`)}"]`)
   }
   const e = deck.querySelector(`#list [data-r="${CSS.escape(key)}"]`)
   return e?.closest('.cin.is-open') ? e : null
@@ -485,7 +561,7 @@ function actor(key) {
 /** Reads the old layout before a render, only when exactly the chats' status changed and nothing else did. */
 function capture(items) {
   const now = new Map(items.map((i) => [i.c.key, i.b]))
-  const view = [state.tab, state.filter, state.proj, state.query].join('\n')
+  const view = [state.tab, state.host, state.filter, state.proj, state.query].join('\n')
   const was = seen
   seen = { now, view }
   if (!was || was.view !== view) {
@@ -728,6 +804,9 @@ function focusMark() {
   return { id: e.dataset.id }
 }
 function render() {
+  const hosts = (curHosts = hostsList())
+  if (state.host !== 'ALL' && state.data && !hosts.some((h) => h.id === state.host)) state.host = 'ALL'
+  curShowHost = state.host === 'ALL' && hosts.length >= 2
   const all = allItems()
   const items = shownItems(all)
   const snap = capture(all)
@@ -736,21 +815,38 @@ function render() {
   document.documentElement.classList.toggle('motion', motionOn())
   if (snap) deck.classList.add('snap')
 
-  const off = state.data?.offline ?? []
+  const off = visibleOffline()
   const offText = off.map((h) => `${h.name} is not answering. ${h.since ? `Showing its chats from ${new Date(h.since).toLocaleTimeString()}.` : 'Its chats will appear once it does.'}`).join(' ')
-  put($('live'), off.length ? 'Reconnecting' : state.data?.botSynced ? 'Bot synced' : 'Live')
+  put($('live'), off.length ? 'Reconnecting' : 'Live')
   $('live').parentElement.classList.toggle('off', off.length > 0)
   $('live').parentElement.title = offText
   put($('update'), state.latest ? `<button class="upd" data-update="1" ${state.updating ? 'disabled' : ''}>${state.updating ? 'Updating...' : `Update to ${esc(state.latest)}`}</button>` : '')
+
+  if (hosts.length >= 2) {
+    const many = hosts.length >= 3
+    const pills = `<button data-host="ALL" aria-pressed="${state.host === 'ALL'}"><span>All</span></button>${hosts.map((h) => `<button data-host="${esc(h.id)}" aria-pressed="${state.host === h.id}" class="${h.online === false ? 'off' : ''}" title="${esc(h.name)}${h.online === false ? ' (reconnecting)' : ''}"><i class="hd" aria-hidden="true"></i><span>${esc(h.name)}</span></button>`).join('')}`
+    const opts = `<option value="ALL">All machines (${hosts.length})</option>${hosts.map((h) => `<option value="${esc(h.id)}">${esc(h.name)}${h.online === false ? ' (reconnecting)' : ''}</option>`).join('')}`
+    put($('hosts'), `<div class="hosts${many ? ' many' : ''}"><div class="hosts-bar" role="group" aria-label="Filter by machine">${pills}</div><select class="hosts-sel" id="hostsel" aria-label="Filter by machine">${opts}</select></div>`)
+    const sel = $('hostsel')
+    if (sel && sel.value !== state.host) sel.value = state.host
+  } else {
+    put($('hosts'), '')
+  }
+
+  const warnHtml = off.length && (all.length > 0 || hosts.some((h) => h.online))
+    ? `<div class="host-warn" role="status"><i aria-hidden="true"></i><span>${esc(off.map((h) => h.since ? `${h.name} is reconnecting (showing chats from ${new Date(h.since).toLocaleTimeString()})` : `${h.name} is reconnecting`).join(' · '))}</span></div>`
+    : ''
+  put($('hostwarn'), warnHtml)
+
   put($('counts'), `<button data-f="" aria-pressed="${!state.filter}"><strong>≡</strong>All</button>${['waiting', 'followup', 'working', 'done'].map((b) => `<button class="s-${b}" data-f="${b}" aria-pressed="${state.filter === b}"><strong>${count(all, b)}</strong>${SHORT[b]}</button>`).join('')}`)
-  const repos = [...new Set([...all.map((i) => i.c.repo), ...(state.data?.automations ?? []).map((a) => a.repo)])].sort()
+  const repos = [...new Set([...all.map((i) => i.c.repo), ...(state.data?.automations ?? []).filter((a) => hostMatches(a.env)).map((a) => a.repo)])].sort()
   if (state.proj !== 'ALL' && state.data && !repos.includes(state.proj)) repos.push(state.proj)
   if (put($('proj'), `<option value="ALL">All</option>${repos.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}`) || $('proj').value !== state.proj) $('proj').value = state.proj
   const n = state.banner
   put($('toast'), n ? `<div class="toast" style="--c:var(--${{ warning: 'bad', success: 'working', accent: 'followup' }[n.tone] ?? 'line'})"><span>${esc(n.text)}</span>${n.undo ? '<button data-undo="1">Undo</button>' : ''}<button data-dismiss="1" aria-label="Dismiss notice">✕</button></div>` : '')
   put($('tabs'), [['status', 'Status'], ['projects', 'Projects'], ['scheduled', `Scheduled (${shownAutos().length})`]].map(([id, label]) => `<button role="tab" data-tab="${id}" aria-selected="${state.tab === id}" tabindex="${state.tab === id ? 0 : -1}">${label}</button>`).join(''))
   $('refresh').disabled = state.loading
-  put(list, state.data ? views[state.tab](items) : `<div class="empty" data-k="empty">${state.loading ? 'Loading chats and automations...' : 'Press Refresh to load your chats.'}</div>`)
+  put(list, state.data ? views[state.tab](items, all) : `<div class="empty" data-k="empty">${state.loading ? 'Loading chats and automations...' : 'Press Refresh to load your chats.'}</div>`)
   layTiles(tilesBefore)
   $('diag').textContent = [...(state.data?.diagnostics ?? []), `active chat: ${diag.active}`, `update: ${diag.update}`, `marks: ${diag.marks}`, `project meta: ${diag.meta}`].join('\n')
 
@@ -775,9 +871,9 @@ let uiSaved = ''
 function saveUi() {
   if (!state.data) return
   const keys = new Set([...state.data.chats, ...state.data.automations].map((x) => x.key))
-  const repos = new Set(state.data.chats.map((c) => c.repo))
+  const projKeys = new Set([...state.data.chats.map((c) => c.repo), ...state.data.chats.map((c) => `${c.env}:${c.repo}`)])
   const keep = (map, has) => Object.fromEntries(Object.entries(map).filter(([k]) => has.has(k)))
-  const ui = { tab: state.tab, proj: state.proj, shut: state.shut, rows: keep(state.rows, keys), projects: keep(state.projects, repos) }
+  const ui = { tab: state.tab, host: state.host, proj: state.proj, shut: state.shut, rows: keep(state.rows, keys), projects: keep(state.projects, projKeys) }
   const text = JSON.stringify(ui)
   if (text === uiSaved) return
   uiSaved = text
@@ -788,6 +884,7 @@ async function loadUi() {
     const ui = await orca.storage.get('ui')
     if (!ui || typeof ui !== 'object') return
     if (ui.tab in views) state.tab = ui.tab
+    if (typeof ui.host === 'string') state.host = ui.host
     if (typeof ui.proj === 'string') state.proj = ui.proj
     for (const k of ['shut', 'rows', 'projects']) if (ui[k] && typeof ui[k] === 'object') state[k] = ui[k]
   } catch { /* first run, or storage is unavailable */ }
@@ -924,7 +1021,7 @@ async function closeChat(c, mode) {
   try {
     const res = await orca.plugin.request('deck.closeChat', { key: c.key, env: c.env, sessionId: c.sessionId, worktreeId: c.worktreeId, title: c.title, mode }, { timeoutMs: 25000 })
     if (!res.ok) return failed(res.detail)
-    banner({ tone: 'accent', text: mode === 'close' ? `Running save-and-handoff on ${bidi(c.title)}. Tab will close once saved.` : `Cancelling ${bidi(c.title)} and closing its tab...` })
+    banner({ tone: 'accent', text: mode === 'wrapup' ? `Wrapping up ${bidi(c.title)}. Tab will close once saved.` : `Closing ${bidi(c.title)}...` })
   } catch (e) { failed(errText(e)) }
 }
 
@@ -962,14 +1059,23 @@ const chatActions = {
   now: (c) => mark('waiting', c),
   done: (c) => mark('done', c),
   reopen,
-  close: (c) => { settle(); state.confirm = { key: c.key, mode: 'close' }; render() },
-  cancel: (c) => { settle(); state.confirm = { key: c.key, mode: 'cancel' }; render() },
+  close: (c) => { settle(); state.confirm = { key: c.key }; render() },
   back: () => { settle(); state.confirm = null; render() },
-  confirm: (c) => { if (c.sessionId && state.confirm) void closeChat(c, state.confirm.mode) }
+  confirmClose: (c) => { if (c.sessionId) void closeChat(c, 'close') },
+  confirmWrap: (c) => { if (c.sessionId) void closeChat(c, 'wrapup') }
 }
 function setTab(tab) {
   state.tab = tab
   if (tab === 'scheduled') state.filter = null
+}
+function setHost(host) {
+  if (state.host === host) return
+  settle()
+  state.host = host
+  state.proj = 'ALL'
+  state.confirm = null
+  render()
+  saveUi()
 }
 deck.addEventListener('click', (ev) => {
   const el = ev.target.closest('button')
@@ -982,6 +1088,7 @@ deck.addEventListener('click', (ev) => {
   }
   if (el.id === 'refresh') { void refresh(false); void loadProjectMeta(true); void pollActive(); void checkUpdate(true); return }
   if (d.update) return void installUpdate()
+  if (d.host !== undefined) return setHost(d.host)
   if (d.run) {
     const a = state.data?.automations.find((x) => x.key === d.run)
     if (a?.runWorktreeId) void open(a.key, 'deck.openRun', { env: a.env, worktreeId: a.runWorktreeId, paneKey: a.runPaneKey, sessionId: a.runSessionId }, 'run')
@@ -993,7 +1100,7 @@ deck.addEventListener('click', (ev) => {
   if (d.tab) setTab(d.tab)
   else if (d.f !== undefined) { state.tab = 'status'; state.filter = !d.f || state.filter === d.f ? null : d.f }
   else if (d.sec) { settle(); state.shut = { ...state.shut, [d.sec]: !opened } }
-  else if (d.proj) { settle(); state.projects[d.proj] = { sig: projSig(byProject(shownItems(allItems())).get(d.proj) ?? []), o: opened } }
+  else if (d.proj) { settle(); state.projects[d.proj] = { sig: projSig(byProject(shownItems(allItems())).get(d.proj)?.items ?? []), o: opened } }
   else if (d.row) {
     settle()
     const c = state.data.chats.find((x) => x.key === d.row)
@@ -1002,6 +1109,7 @@ deck.addEventListener('click', (ev) => {
   render()
   saveUi()
 })
+$('hosts').addEventListener('change', (ev) => { if (ev.target.id === 'hostsel') setHost(ev.target.value) })
 $('tabs').addEventListener('keydown', (ev) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]
   if (!step) return
@@ -1017,7 +1125,7 @@ reduced.addEventListener('change', render)
 
 orca.plugin.on('deck.jobUpdate', (ev) => {
   delete state.closing[ev.key]
-  const text = !ev.ok ? `${bidi(ev.title)}: ${ev.detail}` : ev.mode === 'close' ? `Handoff saved & closed ${bidi(ev.title)}.` : `Cancelled & closed ${bidi(ev.title)}.`
+  const text = !ev.ok ? `${bidi(ev.title)}: ${ev.detail}` : ev.mode === 'wrapup' ? `Wrapped up & closed ${bidi(ev.title)}.` : `Closed ${bidi(ev.title)}.`
   banner({ tone: ev.ok ? 'success' : 'warning', text }, ev.ok ? 5000 : 0)
   void refresh(true)
 })

@@ -1,6 +1,19 @@
 // Shared contract between the Chat Deck panel and its worker.
 export type ChatBucket = 'waiting' | 'followup' | 'working' | 'done'
 
+export type HostScope = 'auto' | 'local' | 'remote'
+
+export type HostStatus = {
+  id: string
+  name: string
+  kind: 'local' | 'remote'
+  online: boolean
+  lastGoodAt: number | null
+  chatCount: number
+  autoCount: number
+  error: string | null
+}
+
 export type DeckChat = {
   key: string
   env: string
@@ -17,7 +30,6 @@ export type DeckChat = {
   due: string | null
   state: string
   updatedAt: number | null
-  source: 'bot' | 'live'
   hasTab: boolean
   isBot: boolean
 }
@@ -42,25 +54,27 @@ export type DeckAutomation = {
 }
 
 export type DeckSettings = {
+  hostScope: HostScope
+  hiddenHosts: string
   hiddenProjects: string
-  statusFilePath: string
-  includeLocal: boolean
-  closePrompt: string
-  cancelPrompt: string
+  wrapUpPrompt: string
   autoRefreshSeconds: number
   motion: boolean
 }
 
+export type CloseMode = 'close' | 'wrapup'
+
 export type ClosingJob = {
   key: string
-  mode: 'close' | 'cancel'
+  mode: CloseMode
   title: string
   stage: 'sending' | 'waiting' | 'closing'
 }
 
 /**
- * Orca's badge color for a project, keyed by normalized project name. `icon` only identifies the uploaded picture:
- * Orca refuses panel answers over 1 MiB, so each picture is asked for on its own with `deck.projectIcon`.
+ * Orca's badge color for a project, keyed by `${env}:${normalizedName}` (with fallback to `normalizedName`).
+ * `icon` only identifies the uploaded picture: Orca refuses panel answers over 1 MiB, so each picture is
+ * requested on its own with `deck.projectIcon`.
  */
 export type ProjectMeta = {
   color?: string
@@ -69,16 +83,15 @@ export type ProjectMeta = {
 
 export type ProjectMetaMap = Record<string, ProjectMeta>
 
-/** A server the last scan could not read. `since` is its last good read, null when there was none. */
-export type OfflineHost = { name: string; since: number | null }
+/** A host the last scan could not read. `since` is its last good read, null when there was none. */
+export type OfflineHost = { id: string; name: string; kind: 'local' | 'remote'; since: number | null }
 
 export type DeckSnapshot = {
-  /** Chats of these servers come from their last good read. */
+  hosts: HostStatus[]
+  /** Hosts whose chats come from their last good read (or have not been read yet). */
   offline: OfflineHost[]
   chats: DeckChat[]
   automations: DeckAutomation[]
-  botSynced: boolean
-  botGeneratedAt: string | null
   closingJobs: ClosingJob[]
   autoRefreshSeconds: number
   motion: boolean
@@ -90,8 +103,7 @@ export type ActionResult = { ok: boolean; detail: string }
 /** Chat tab currently shown in the desktop window; `key` matches `DeckChat.key`, null when no chat is shown. */
 export type ActiveChat = { key: string | null; detail: string }
 
-/** Chat key -> the chat's `updatedAt` when the user marked it. */
-/** Each map holds chat keys and when they were marked. `waiting` is absent in files saved before 1.2.4. */
+/** Each map holds chat keys and the chat's `updatedAt` when the user marked it. */
 export type Marks = { done: Record<string, number>; later: Record<string, number>; waiting?: Record<string, number> }
 
 /** `latest` is set only when a newer version can be installed. */
@@ -99,7 +111,7 @@ export type UpdateInfo = { latest: string | null; detail: string }
 
 export type JobUpdateEvent = {
   key: string
-  mode: 'close' | 'cancel'
+  mode: CloseMode
   title: string
   done: boolean
   ok: boolean
@@ -125,7 +137,7 @@ declare module 'orca' {
       output: ActionResult
     }
     'deck.closeChat': {
-      input: { key: string; env: string; sessionId: string; worktreeId: string; title: string; mode: 'close' | 'cancel' }
+      input: { key: string; env: string; sessionId: string; worktreeId: string; title: string; mode: CloseMode }
       output: ActionResult
     }
   }

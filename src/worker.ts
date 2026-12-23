@@ -1,41 +1,53 @@
-// Chat Deck trusted-worker: scans local/paired Orca hosts, opens chats, and runs safe handoff-close jobs.
+// Chat Deck trusted-worker: scans local/paired Orca hosts, opens chats, and closes tabs (instant or wrap-up).
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { isHiddenProject, parseHiddenProjects } from './classify'
-import { closeOrCancelChat, findActiveChat, openAutomationRun, openChat, projectIcon, scanDeck, scanProjectMeta } from './paired'
+import {
+  closeTabImmediate,
+  findActiveChat,
+  openAutomationRun,
+  openChat,
+  projectIcon,
+  scanDeck,
+  scanProjectMeta,
+  wrapUpAndCloseChat
+} from './paired'
 import { loadMarks, saveMarks } from './marks'
-import type { ClosingJob, DeckSettings, DeckSnapshot } from './protocol'
+import type { ClosingJob, DeckSettings, DeckSnapshot, HostScope } from './protocol'
 import { checkUpdate, runUpdate } from './update'
 
 const DEFAULT_SETTINGS: DeckSettings = {
+  hostScope: 'auto',
+  hiddenHosts: '',
   hiddenProjects: '',
-  statusFilePath: '',
-  includeLocal: true,
-  closePrompt:
-    'Save a concise handoff summary and update project memory/docs if present (commit and push if applicable), then confirm you are ready to close.',
-  cancelPrompt:
-    'Stop work on this task. It has been cancelled; briefly acknowledge cancellation so this tab can be closed.',
+  wrapUpPrompt:
+    'Summarize what was completed and any remaining next steps in 3-5 brief bullet points so this chat can be closed.',
   autoRefreshSeconds: 5,
   motion: true
 }
 
 const text = (e: unknown): string => String((e as Error)?.message ?? e).slice(0, 320)
 
+function parseHostScope(raw: Record<string, unknown>): HostScope {
+  if (raw.hostScope === 'auto' || raw.hostScope === 'local' || raw.hostScope === 'remote') {
+    return raw.hostScope
+  }
+  // Smooth upgrade from v1.x where `includeLocal: false` meant paired servers only.
+  if (raw.includeLocal === false) return 'remote'
+  return DEFAULT_SETTINGS.hostScope
+}
+
 async function readSettings(orca: OrcaWorkerApi): Promise<DeckSettings> {
   try {
     const raw = (await orca.settings.get()) as Record<string, unknown>
     return {
+      hostScope: parseHostScope(raw),
+      hiddenHosts: typeof raw.hiddenHosts === 'string' ? raw.hiddenHosts : DEFAULT_SETTINGS.hiddenHosts,
       hiddenProjects: typeof raw.hiddenProjects === 'string' ? raw.hiddenProjects : DEFAULT_SETTINGS.hiddenProjects,
-      statusFilePath: typeof raw.statusFilePath === 'string' ? raw.statusFilePath : DEFAULT_SETTINGS.statusFilePath,
-      includeLocal: typeof raw.includeLocal === 'boolean' ? raw.includeLocal : DEFAULT_SETTINGS.includeLocal,
-      closePrompt:
-        typeof raw.closePrompt === 'string' && raw.closePrompt.trim()
-          ? raw.closePrompt
-          : DEFAULT_SETTINGS.closePrompt,
-      cancelPrompt:
-        typeof raw.cancelPrompt === 'string' && raw.cancelPrompt.trim()
-          ? raw.cancelPrompt
-          : DEFAULT_SETTINGS.cancelPrompt,
+      wrapUpPrompt:
+        typeof raw.wrapUpPrompt === 'string' && raw.wrapUpPrompt.trim()
+          ? raw.wrapUpPrompt
+          : DEFAULT_SETTINGS.wrapUpPrompt,
       autoRefreshSeconds:
         typeof raw.autoRefreshSeconds === 'number' && Number.isFinite(raw.autoRefreshSeconds)
           ? Math.max(0, Math.min(600, Math.round(raw.autoRefreshSeconds)))
@@ -66,10 +78,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       const hidden = parseHiddenProjects(settings.hiddenProjects)
       return {
         // The last good scan stays on screen; projects hidden since then do not.
+        hosts: last?.hosts ?? [],
         chats: (last?.chats ?? []).filter((c) => !isHiddenProject(c.repo, hidden)),
         automations: (last?.automations ?? []).filter((a) => !isHiddenProject(a.repo, hidden)),
-        botSynced: last?.botSynced ?? false,
-        botGeneratedAt: last?.botGeneratedAt ?? null,
         offline: last?.offline ?? [],
         closingJobs: [...closingJobs.values()],
         autoRefreshSeconds: settings.autoRefreshSeconds,
@@ -96,7 +107,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('deck.loadMarks', () => loadMarks())
   orca.panels.handle('deck.saveMarks', async (marks) => {
     try {
-      await saveMarks(marks, (await readSettings(orca)).statusFilePath)
+      await saveMarks(marks)
       return { ok: true, detail: '' }
     } catch (e) {
       return { ok: false, detail: text(e) }
@@ -127,17 +138,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { ok: false, detail: 'Already closing this chat.' }
     }
     const settings = await readSettings(orca)
-    const prompt = mode === 'cancel' ? settings.cancelPrompt : settings.closePrompt
-
-    const job: ClosingJob = { key, mode, title, stage: 'sending' }
+    const isWrapUp = mode === 'wrapup'
+    const job: ClosingJob = { key, mode, title, stage: isWrapUp ? 'sending' : 'closing' }
     closingJobs.set(key, job)
 
     void (async () => {
       try {
-        const res = await closeOrCancelChat(env, sessionId, worktreeId, prompt, (stage) => {
-          const current = closingJobs.get(key)
-          if (current) closingJobs.set(key, { ...current, stage })
-        })
+        const res = isWrapUp
+          ? await wrapUpAndCloseChat(env, sessionId, worktreeId, settings.wrapUpPrompt, (stage) => {
+              const current = closingJobs.get(key)
+              if (current) closingJobs.set(key, { ...current, stage })
+            })
+          : await closeTabImmediate(env, sessionId, worktreeId)
         closingJobs.delete(key)
         orca.panels.post('deck.jobUpdate', {
           key,
@@ -160,6 +172,6 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     })()
 
-    return { ok: true, detail: mode === 'cancel' ? 'Cancelling chat...' : 'Saving handoff...' }
+    return { ok: true, detail: isWrapUp ? 'Wrapping up chat...' : 'Closing tab...' }
   })
 }

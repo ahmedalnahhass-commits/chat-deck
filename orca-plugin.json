@@ -2,14 +2,15 @@
   "manifestVersion": 2,
   "id": "chat-deck",
   "name": "Chat Deck",
-  "version": "1.2.8",
-  "description": "Unified sidebar deck for all your Orca chats and scheduled automations across local and paired servers, with one-click jump, Done/Reopen, handoff-close, and cancel.",
+  "version": "2.0.0",
+  "description": "Unified sidebar deck for all your Orca chats, bots, and scheduled automations across your local machine and paired servers, with one-click tab jump, smart Waiting/Follow-up sorting, and instant or wrap-up close.",
   "author": {
     "name": "Ahmad Nahas",
     "url": "https://ahmadnahas.com"
   },
   "repository": "https://github.com/ahmedalnahhass-commits/chat-deck",
   "license": "MIT",
+  "icon": "assets/icon.png",
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -36,6 +37,31 @@
     ],
     "settings": [
       {
+        "key": "hostScope",
+        "title": "Machines to scan",
+        "description": "Scan chats and scheduled automations on this computer, paired remote servers, or both.",
+        "type": "string",
+        "enum": [
+          "auto",
+          "local",
+          "remote"
+        ],
+        "enumLabels": [
+          "All machines (Local + paired servers)",
+          "Local machine only",
+          "Paired servers only"
+        ],
+        "default": "auto"
+      },
+      {
+        "key": "hiddenHosts",
+        "title": "Hidden machines",
+        "description": "Comma-separated paired server names to hide from Chat Deck (case-insensitive).",
+        "type": "string",
+        "default": "",
+        "placeholder": "staging-box, old-server"
+      },
+      {
         "key": "hiddenProjects",
         "title": "Hidden projects",
         "description": "Comma-separated project names to hide from Chat Deck (case-insensitive).",
@@ -44,35 +70,12 @@
         "placeholder": "private-project, archive"
       },
       {
-        "key": "statusFilePath",
-        "title": "Bot status JSON path (optional)",
-        "description": "Optional local path to a follow-up bot status.json for smart status classification, memory follow-ups, and automation summaries.",
-        "type": "string",
-        "default": "",
-        "placeholder": "/path/to/status.json"
-      },
-      {
-        "key": "includeLocal",
-        "title": "Include local machine chats",
-        "description": "Show chats and scheduled automations running on this computer in addition to paired servers.",
-        "type": "boolean",
-        "default": true
-      },
-      {
-        "key": "closePrompt",
-        "title": "Close & handoff prompt",
-        "description": "Message sent to a chat when you click Close before closing its tab.",
+        "key": "wrapUpPrompt",
+        "title": "Wrap-up prompt",
+        "description": "Message sent when you choose Wrap up & close before closing a chat tab.",
         "type": "string",
         "multiline": true,
-        "default": "Save a concise handoff summary and update project memory/docs if present (commit and push if applicable), then confirm you are ready to close."
-      },
-      {
-        "key": "cancelPrompt",
-        "title": "Cancel prompt",
-        "description": "Message sent to a chat when you click Cancel before closing its tab.",
-        "type": "string",
-        "multiline": true,
-        "default": "Stop work on this task. It has been cancelled; briefly acknowledge cancellation so this tab can be closed."
+        "default": "Summarize what was completed and any remaining next steps in 3-5 brief bullet points so this chat can be closed."
       },
       {
         "key": "autoRefreshSeconds",

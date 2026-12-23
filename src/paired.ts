@@ -5,21 +5,29 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import {
   projectOf,
+  isHiddenName,
   isHiddenProject,
   buildAutomations,
   mergeChats,
-  botRowStale,
   needsPerson,
+  parseHiddenList,
   parseHiddenProjects,
-  type BotStatusFile,
   type RawAgent,
   type RawAutomation
 } from './classify'
-import type { ActionResult, ActiveChat, DeckAutomation, DeckChat, DeckSettings, OfflineHost, ProjectMetaMap } from './protocol'
+import type {
+  ActionResult,
+  ActiveChat,
+  DeckAutomation,
+  DeckChat,
+  DeckSettings,
+  HostStatus,
+  OfflineHost,
+  ProjectMetaMap
+} from './protocol'
 
 const STRUCTURED_CAPS = [
   'agent-session.structured.v1',
@@ -27,6 +35,10 @@ const STRUCTURED_CAPS = [
   'agent-session.structured.registered-agents.v1',
   'agent-session.structured.pi-dialogs.v1'
 ] as const
+
+export function worktreeSelector(worktreeId: string): string {
+  return worktreeId.startsWith('id:') || worktreeId.startsWith('folder:') ? worktreeId : `id:${worktreeId}`
+}
 
 export function resourcesDir(
   execPath: string = process.execPath,
@@ -57,13 +69,43 @@ export function cliPath(
   return 'orca'
 }
 
-export function clientPath(
+export function candidateClientPaths(
   execPath: string = process.execPath,
   platform: string = process.platform,
   env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const rel = 'app.asar.unpacked/out/cli/runtime/client.js'
+  const list: string[] = []
+  const add = (dir: string | null | undefined) => {
+    const clean = dir?.trim().replaceAll('\\', '/').replace(/\/+$/, '')
+    if (!clean) return
+    const full = `${clean}/${rel}`
+    if (!list.includes(full)) list.push(full)
+  }
+  add(env.ORCA_APP_RESOURCES_PATH)
+  add(resourcesDir(execPath, platform, env))
+  if (platform === 'darwin') {
+    add('/Applications/Orca.app/Contents/Resources')
+  } else if (platform === 'linux') {
+    add('/opt/Orca/resources')
+    add('/usr/lib/orca/resources')
+  } else if (platform === 'win32' && env.LOCALAPPDATA) {
+    add(`${env.LOCALAPPDATA}/Programs/Orca/resources`)
+  }
+  return list
+}
+
+export function clientPath(
+  execPath: string = process.execPath,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = existsSync
 ): string | null {
-  const res = resourcesDir(execPath, platform, env)
-  return res ? `${res}/app.asar.unpacked/out/cli/runtime/client.js` : null
+  const candidates = candidateClientPaths(execPath, platform, env)
+  for (const c of candidates) {
+    if (exists(c)) return c
+  }
+  return null
 }
 
 export type Run = (args: string[], timeoutMs?: number) => Promise<any>
@@ -91,26 +133,6 @@ function envArgs(env: string): string[] {
   return env === 'local' ? [] : ['--environment', env]
 }
 
-async function readBotStatusFile(filePath: string, diagnostics: string[]): Promise<BotStatusFile | null> {
-  const trimmed = filePath.trim()
-  if (!trimmed) return null
-  if (!existsSync(trimmed)) {
-    diagnostics.push(`bot status file not found: ${trimmed}`)
-    return null
-  }
-  try {
-    const raw = await readFile(trimmed, 'utf8')
-    const parsed = JSON.parse(raw) as BotStatusFile
-    diagnostics.push(
-      `bot status loaded: ${parsed.conversations?.length ?? 0} conversations, ${parsed.automations?.length ?? 0} automations`
-    )
-    return parsed
-  } catch (e) {
-    diagnostics.push(`bot status read FAILED: ${(e as Error).message}`)
-    return null
-  }
-}
-
 function isAutomationRun(agent: RawAgent): boolean {
   if (agent.kind && agent.kind !== 'chat') return true
   const ws = (agent.workspace ?? '').toLowerCase()
@@ -128,22 +150,17 @@ const fullMessageCache = new Map<
 
 async function enrichFullMessages(
   liveChats: Array<{ env: string; envName: string; agent: RawAgent }>,
-  bot: BotStatusFile | null,
   hidden: readonly string[],
   run: Run,
   diagnostics: string[]
 ): Promise<void> {
-  const botRows = new Map((bot?.conversations ?? []).flatMap((c) => (c.orcaSessionId ? [[c.orcaSessionId, c] as const] : [])))
-
   const toFetch: Array<{ env: string; agent: RawAgent; cacheKey: string; stamp: number }> = []
   for (const { env, agent } of liveChats) {
     if (!agent.orcaSessionId) continue
     if (agent.state === 'working' || agent.state === 'running') continue
-    const asking = needsPerson(agent)
-    const botRow = botRows.get(agent.orcaSessionId)
-    if (botRow && !asking && !botRowStale(botRow, agent)) continue
     if (isHiddenProject(projectOf(agent), hidden)) continue
 
+    const asking = needsPerson(agent)
     const cacheKey = `${env}:${agent.orcaSessionId}${asking ? ':asking' : ''}`
     const stamp = typeof agent.updatedAt === 'number' ? agent.updatedAt : 0
     const cached = fullMessageCache.get(cacheKey)
@@ -223,6 +240,10 @@ export function normalizeProjectKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+export function projectMetaKey(env: string, name: string): string {
+  return `${env}:${normalizeProjectKey(name)}`
+}
+
 type RawRepo = {
   displayName?: string
   badgeColor?: string
@@ -230,31 +251,48 @@ type RawRepo = {
   repoIcon?: { type?: string; src?: string } | null
 }
 
+type HostEntry = { id: string; name: string; kind: 'local' | 'remote' }
+
 /** Paired servers from the last good `environment list`, used while that call fails. */
-let knownPaired: Array<{ id: string; name: string }> | null = null
+let knownPaired: HostEntry[] | null = null
 
 async function listHosts(
   settings: DeckSettings,
   run: Run,
   diagnostics?: string[]
-): Promise<{ hosts: Array<{ id: string; name: string }>; complete: boolean }> {
-  const hosts: Array<{ id: string; name: string }> = []
+): Promise<{ hosts: HostEntry[]; complete: boolean; envListFailed: boolean; envError: string | null }> {
+  const scope = settings.hostScope ?? 'auto'
+  const hiddenHosts = parseHiddenList(settings.hiddenHosts ?? '')
+  const hosts: HostEntry[] = []
   let complete = true
-  if (settings.includeLocal) {
-    hosts.push({ id: 'local', name: 'Local' })
+  let envListFailed = false
+  let envError: string | null = null
+
+  if (scope !== 'remote') {
+    hosts.push({ id: 'local', name: 'Local', kind: 'local' })
   }
-  try {
-    const listed = await run(['environment', 'list'])
-    const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
-    knownPaired = paired.map((e) => ({ id: e.id, name: e.name ?? e.id }))
-    hosts.push(...knownPaired)
-    diagnostics?.push(`hosts: ${hosts.map((h) => h.name).join(', ') || 'none'}`)
-  } catch (e) {
-    complete = false
-    hosts.push(...(knownPaired ?? []))
-    diagnostics?.push(`environment list FAILED: ${(e as Error).message}`)
+
+  if (scope !== 'local') {
+    try {
+      const listed = await run(['environment', 'list'])
+      const paired: Array<{ id: string; name?: string }> = listed?.environments ?? []
+      knownPaired = paired.map((e) => ({ id: e.id, name: e.name ?? e.id, kind: 'remote' as const }))
+      const visible = knownPaired.filter((h) => !isHiddenName(h.name, hiddenHosts) && !isHiddenName(h.id, hiddenHosts))
+      hosts.push(...visible)
+    } catch (e) {
+      complete = false
+      envListFailed = true
+      envError = (e as Error).message
+      const visible = (knownPaired ?? []).filter(
+        (h) => !isHiddenName(h.name, hiddenHosts) && !isHiddenName(h.id, hiddenHosts)
+      )
+      hosts.push(...visible)
+      diagnostics?.push(`environment list FAILED: ${envError}`)
+    }
   }
-  return { hosts, complete }
+
+  diagnostics?.push(`scope=${scope} hosts=${hosts.map((h) => h.name).join(', ') || 'none'}`)
+  return { hosts, complete, envListFailed, envError }
 }
 
 const iconId = (src: string): string => createHash('sha1').update(src).digest('hex').slice(0, 16)
@@ -265,13 +303,13 @@ const withIconIds = (data: ProjectMetaMap): ProjectMetaMap =>
 export const projectIcon = (key: string): string | null =>
   projectMetaCache && Object.hasOwn(projectMetaCache.data, key) ? (projectMetaCache.data[key]?.icon ?? null) : null
 
-/** Reads project badge colors and uploaded icons from Orca, cached separately from the 5s chat scan. */
+/** Reads project badge colors and uploaded icons from Orca, scoped per host so same-named repos never collide. */
 export async function scanProjectMeta(
   settings: DeckSettings,
   force = false,
   run: Run = runCli
 ): Promise<ProjectMetaMap> {
-  const cacheKey = `${settings.includeLocal ? '1' : '0'}:${settings.hiddenProjects}`
+  const cacheKey = `${settings.hostScope}:${settings.hiddenHosts}:${settings.hiddenProjects}`
   const known = projectMetaCache?.key === cacheKey ? projectMetaCache : null
   if (!force && known?.complete && Date.now() - known.at < PROJECT_META_MS) return withIconIds(known.data)
 
@@ -295,9 +333,10 @@ export async function scanProjectMeta(
           : []
       for (const r of repos) {
         const rawName = typeof r?.displayName === 'string' ? r.displayName : ''
-        const key = normalizeProjectKey(rawName)
-        if (!key || isHiddenProject(rawName, hidden)) continue
+        const norm = normalizeProjectKey(rawName)
+        if (!norm || isHiddenProject(rawName, hidden)) continue
 
+        const key = `${host.id}:${norm}`
         const target = r.hiddenAt ? hiddenMap : visibleMap
         const entry = { ...(target[key] ?? {}) }
         const color = typeof r.badgeColor === 'string' ? r.badgeColor.trim() : ''
@@ -313,7 +352,7 @@ export async function scanProjectMeta(
     })
   )
 
-  // Visible repos take precedence over archived/hidden entries with the same display name.
+  // Visible repos take precedence over archived/hidden entries with the same display name on the same host.
   // While a host is out of reach, its projects keep the last known look, and the next request asks again.
   const data: ProjectMetaMap = { ...(complete ? {} : known?.data), ...hiddenMap }
   for (const [k, v] of Object.entries(visibleMap)) {
@@ -400,14 +439,25 @@ function noteEvent(text: string): void {
   readEvents.length = Math.min(readEvents.length, MAX_EVENTS)
 }
 
+/** Resets in-memory worker caches (intended for tests). */
+export function resetCachesForTest(): void {
+  knownPaired = null
+  projectMetaCache = null
+  lastAgents.clear()
+  lastAutos.clear()
+  fullMessageCache.clear()
+  botNamesCache.clear()
+  botTitlesCache.clear()
+  readEvents.length = 0
+}
+
 export async function scanDeck(
   settings: DeckSettings,
   run: Run = runCli
 ): Promise<{
+  hosts: HostStatus[]
   chats: DeckChat[]
   automations: DeckAutomation[]
-  botSynced: boolean
-  botGeneratedAt: string | null
   offline: OfflineHost[]
   diagnostics: string[]
 }> {
@@ -417,11 +467,30 @@ export async function scanDeck(
     `cli=${cliPath()}`
   ]
 
-  const { hosts, complete } = await listHosts(settings, run, diagnostics)
+  const { hosts: listedHosts, complete, envListFailed, envError } = await listHosts(settings, run, diagnostics)
   const offline: OfflineHost[] = []
-  if (!complete) {
-    noteEvent(diagnostics.at(-1)!)
-    if (!knownPaired) offline.push({ name: 'Your server list', since: null })
+
+  if (envListFailed) {
+    noteEvent(`environment list FAILED: ${envError ?? 'unknown'}`)
+    // Only surface an offline paired-servers notice when the user explicitly asked for remote servers
+    // and none were previously discovered. Local-only users should never see a server offline warning.
+    if (settings.hostScope === 'remote' && (!knownPaired || knownPaired.length === 0)) {
+      offline.push({ id: '__paired__', name: 'Paired servers', kind: 'remote', since: null })
+    }
+  }
+
+  const hostStateById = new Map<string, HostStatus>()
+  for (const h of listedHosts) {
+    hostStateById.set(h.id, {
+      id: h.id,
+      name: h.name,
+      kind: h.kind,
+      online: true,
+      lastGoodAt: lastAgents.get(h.id)?.at ?? null,
+      chatCount: 0,
+      autoCount: 0,
+      error: null
+    })
   }
 
   const liveChats: Array<{ env: string; envName: string; agent: RawAgent }> = []
@@ -431,24 +500,32 @@ export async function scanDeck(
   const rawAutos: Array<{ env: string; envName: string; auto: RawAutomation }> = []
 
   await Promise.all(
-    hosts.map(async (host) => {
+    listedHosts.map(async (host) => {
       const [agentsRes, autosRes, bots] = await Promise.all([
         settle(run(['agent', 'list', ...envArgs(host.id)])),
         settle(run(['automations', 'list', ...envArgs(host.id)])),
         botNames(host.id, run, diagnostics)
       ])
 
+      const hs = hostStateById.get(host.id)!
       const known = lastAgents.get(host.id)
       const fresh = agentsRes.status === 'fulfilled'
       if (agentsRes.status === 'fulfilled') {
         const listed: RawAgent[] = agentsRes.value?.agents ?? []
         if (!listed.length && known?.agents.length) noteEvent(`${host.name}: chats went from ${known.agents.length} to 0`)
-        lastAgents.set(host.id, { at: Date.now(), agents: listed })
+        const now = Date.now()
+        lastAgents.set(host.id, { at: now, agents: listed })
+        hs.online = true
+        hs.lastGoodAt = now
       } else {
-        const failure = `${host.name} agent list FAILED: ${(agentsRes.reason as Error)?.message ?? agentsRes.reason}`
+        const reason = (agentsRes.reason as Error)?.message ?? String(agentsRes.reason)
+        const failure = `${host.name} agent list FAILED: ${reason}`
         diagnostics.push(failure)
         noteEvent(failure)
-        offline.push({ name: host.name, since: known?.at ?? null })
+        hs.online = false
+        hs.lastGoodAt = known?.at ?? null
+        hs.error = reason
+        offline.push({ id: host.id, name: host.name, kind: host.kind, since: known?.at ?? null })
       }
 
       const agents = lastAgents.get(host.id)?.agents
@@ -479,27 +556,47 @@ export async function scanDeck(
         lastAutos.set(host.id, list)
         diagnostics.push(`${host.name}: ${list.length} scheduled automations`)
       } else {
-        diagnostics.push(`${host.name} automations list FAILED: ${(autosRes.reason as Error)?.message ?? autosRes.reason}`)
+        const reason = (autosRes.reason as Error)?.message ?? String(autosRes.reason)
+        diagnostics.push(`${host.name} automations list FAILED: ${reason}`)
+        if (!hs.error) hs.error = `automations: ${reason}`
       }
       for (const auto of lastAutos.get(host.id) ?? []) rawAutos.push({ env: host.id, envName: host.name, auto })
     })
   )
 
-  const bot = await readBotStatusFile(settings.statusFilePath, diagnostics)
+  if (complete) {
+    const activeIds = new Set(listedHosts.map((h) => h.id))
+    for (const id of [...lastAgents.keys()]) {
+      if (id !== 'local' && !activeIds.has(id)) {
+        lastAgents.delete(id)
+        lastAutos.delete(id)
+      }
+    }
+  }
+
   const hidden = parseHiddenProjects(settings.hiddenProjects)
   await Promise.all([
-    enrichFullMessages(freshChats, bot, hidden, run, diagnostics),
+    enrichFullMessages(freshChats, hidden, run, diagnostics),
     applyBotTitles(freshChats, hidden, run, diagnostics)
   ])
-  const chats = mergeChats(liveChats, bot, hidden)
-  const automations = buildAutomations(rawAutos, autoRunsByEnv, bot, hidden)
+  const chats = mergeChats(liveChats, hidden)
+  const automations = buildAutomations(rawAutos, autoRunsByEnv, hidden)
+
+  for (const c of chats) {
+    const hs = hostStateById.get(c.env)
+    if (hs) hs.chatCount++
+  }
+  for (const a of automations) {
+    const hs = hostStateById.get(a.env)
+    if (hs) hs.autoCount++
+  }
+
   if (readEvents.length) diagnostics.push('recent read problems:', ...readEvents.map((e) => `  ${e}`))
 
   return {
+    hosts: listedHosts.map((h) => hostStateById.get(h.id)!),
     chats,
     automations,
-    botSynced: Boolean(bot),
-    botGeneratedAt: bot?.generatedAt ?? null,
     offline,
     diagnostics
   }
@@ -507,7 +604,10 @@ export async function scanDeck(
 
 function loadRuntimeModules() {
   const path = clientPath()
-  if (!path) throw new Error(`Orca client path not found (exe=${process.execPath})`)
+  if (!path) {
+    const checked = candidateClientPaths().join(', ') || 'none'
+    throw new Error(`Orca desktop runtime client not found (exe=${process.execPath}; checked: ${checked})`)
+  }
   const outRoot = path.replace(/\/cli\/runtime\/client\.js$/, '')
   const load = createRequire(path)
   return { path, outRoot, load }
@@ -547,6 +647,7 @@ export async function openChat(env: string, sessionId: string, worktreeId: strin
   const { path, load } = loadRuntimeModules()
   const { RuntimeClient } = load(path)
   const desktop = new RuntimeClient(undefined, 12000, null, null)
+  const selector = worktreeSelector(worktreeId)
 
   if (env === 'local') {
     await desktop.call('agentSession.reveal', { sessionId }).catch(() => null)
@@ -555,6 +656,14 @@ export async function openChat(env: string, sessionId: string, worktreeId: strin
       worktreeId,
       tabId: `agent-session:${sessionId}`
     })
+    // Also activate the exact chat tab on the local workspace when another tab was active.
+    await desktop
+      .call('session.tabs.activate', {
+        worktree: selector,
+        tabId: `agent-session:${sessionId}`,
+        notifyClients: true
+      })
+      .catch(() => null)
     return nav?.result?.reveal?.navigated === true
       ? { ok: true, detail: '' }
       : { ok: false, detail: `Desktop did not navigate to local chat (${worktreeId})` }
@@ -572,7 +681,7 @@ export async function openChat(env: string, sessionId: string, worktreeId: strin
   let tabDetail = ''
   try {
     const activateParams = {
-      worktree: worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`,
+      worktree: selector,
       tabId: `agent-session:${sessionId}`,
       notifyClients: true,
       navigation: 'clients'
@@ -636,7 +745,7 @@ export async function findActiveChat(): Promise<ActiveChat> {
   if (!workspace) return { key: null, detail: 'no workspace in front' }
 
   const { env, worktreeId } = workspace
-  const params = { worktree: worktreeId.startsWith('folder:') ? worktreeId : `id:${worktreeId}` }
+  const params = { worktree: worktreeSelector(worktreeId) }
   const reply =
     env === 'local'
       ? await desktop.call('session.tabs.list', params)
@@ -680,14 +789,56 @@ export async function openAutomationRun(
     : { ok: false, detail: 'Could not open automation run workspace' }
 }
 
-/** Sends handoff or cancel prompt, waits for the turn to complete cleanly, then closes the tab. */
-export async function closeOrCancelChat(
+export type CloseTabFn = (env: string, sessionId: string, worktreeId: string) => Promise<ActionResult>
+
+/** Closes a chat tab immediately without sending any prompt to the agent. */
+export async function closeTabImmediate(
+  env: string,
+  sessionId: string,
+  worktreeId: string
+): Promise<ActionResult> {
+  if (!worktreeId) return { ok: false, detail: 'Missing worktreeId for this chat.' }
+  const selector = worktreeSelector(worktreeId)
+  if (env === 'local') {
+    const { path, load } = loadRuntimeModules()
+    const { RuntimeClient } = load(path)
+    const desktop = new RuntimeClient(undefined, 10000, null, null)
+    const closed = await desktop.call('session.tabs.close', {
+      worktree: selector,
+      tabId: `agent-session:${sessionId}`,
+      reason: 'user'
+    })
+    return closed?.result?.refused === true
+      ? { ok: false, detail: 'Orca refused to close the local tab.' }
+      : { ok: true, detail: '' }
+  }
+
+  const closed = await callPairedWithStructuredCaps(
+    env,
+    'session.tabs.close',
+    {
+      worktree: selector,
+      tabId: `agent-session:${sessionId}`,
+      reason: 'user'
+    },
+    10000
+  )
+  if (!closed?.ok || closed?.result?.refused === true) {
+    const reason = closed?.error?.message ?? 'tab close refused'
+    return { ok: false, detail: `Tab stayed open (${reason}).` }
+  }
+  return { ok: true, detail: '' }
+}
+
+/** Sends a wrap-up prompt, waits for the turn to complete cleanly, then closes the tab. */
+export async function wrapUpAndCloseChat(
   env: string,
   sessionId: string,
   worktreeId: string,
   prompt: string,
   onStage?: (stage: 'sending' | 'waiting' | 'closing') => void,
-  run: Run = runCli
+  run: Run = runCli,
+  closeTab: CloseTabFn = closeTabImmediate
 ): Promise<ActionResult> {
   onStage?.('sending')
   const sendRes = await run(['agent', 'send', sessionId, prompt, ...envArgs(env)], 30000)
@@ -708,34 +859,9 @@ export async function closeOrCancelChat(
   }
 
   onStage?.('closing')
-  const worktreeSelector = worktreeId.startsWith('id:') ? worktreeId : `id:${worktreeId}`
-  if (env === 'local') {
-    const { path, load } = loadRuntimeModules()
-    const { RuntimeClient } = load(path)
-    const desktop = new RuntimeClient(undefined, 10000, null, null)
-    const closed = await desktop.call('session.tabs.close', {
-      worktree: worktreeSelector,
-      tabId: `agent-session:${sessionId}`,
-      reason: 'user'
-    })
-    return closed?.result?.refused === true
-      ? { ok: false, detail: 'Saved, but Orca refused to close the local tab.' }
-      : { ok: true, detail: '' }
-  }
-
-  const closed = await callPairedWithStructuredCaps(
-    env,
-    'session.tabs.close',
-    {
-      worktree: worktreeSelector,
-      tabId: `agent-session:${sessionId}`,
-      reason: 'user'
-    },
-    10000
-  )
-  if (!closed?.ok || closed?.result?.refused === true) {
-    const reason = closed?.error?.message ?? 'tab close refused'
-    return { ok: false, detail: `Handoff finished, but tab stayed open (${reason}).` }
+  const closed = await closeTab(env, sessionId, worktreeId)
+  if (!closed.ok) {
+    return { ok: false, detail: `Wrap-up finished, but ${closed.detail}` }
   }
   return { ok: true, detail: '' }
 }

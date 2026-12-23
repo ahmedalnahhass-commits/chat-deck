@@ -1,6 +1,5 @@
 // Keeps the user's Done / Later / Waiting marks outside Orca's plugin storage, which Orca deletes when the plugin is removed.
-// A copy goes next to the bot status file (when set) so a follow-up bot can respect the marks. Holds chat IDs only.
-import { existsSync } from 'node:fs'
+// Stores chat IDs and timestamps only.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -35,13 +34,11 @@ async function writeAtomic(path: string, body: string): Promise<void> {
 let queue: Promise<void> = Promise.resolve()
 
 /** Writes run one after another, so quick presses never leave an older state on disk. */
-export function saveMarks(marks: Marks, statusFilePath: string, path: string = backupPath()): Promise<void> {
+export function saveMarks(marks: Marks, path: string = backupPath()): Promise<void> {
   const body = JSON.stringify({ version: 1, savedAt: new Date().toISOString(), ...marks }, null, 2)
   const next = queue.then(async () => {
     await mkdir(dirname(path), { recursive: true })
     await writeAtomic(path, body)
-    const shared = statusFilePath.trim() ? dirname(statusFilePath.trim()) : ''
-    if (shared && existsSync(shared)) await writeAtomic(join(shared, 'chat-deck-marks.json'), body)
   })
   queue = next.catch(() => undefined)
   return next
